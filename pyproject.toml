@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "applyforge"
+version = "0.1.0"
+description = "Autonomous, fact-checked job discovery, ATS resume tailoring, outreach, and portal application agent."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.2.0",
+    "pyyaml>=6.0.1",
+    "python-dotenv>=1.0.1",
+    "openai>=1.30.0",
+    "httpx>=0.27.0",
+    "tenacity>=8.3.0",
+    "jinja2>=3.1.4",
+    "weasyprint>=62.0",
+    "beautifulsoup4>=4.12.3",
+    "playwright>=1.44.0",
+    "playwright-stealth>=1.0.6",
+    "gspread>=6.1.0",
+    "google-auth>=2.29.0",
+    "rich>=13.7.1",
+    "typer>=0.12.3",
+    "fastapi>=0.111.0",
+    "uvicorn>=0.30.0",
+    "keyring>=25.0.0",
+    "google-genai>=0.3.0",
+    "python-docx>=1.1.0",
+]
+
+[project.optional-dependencies]
+strata-hf = [
+    "transformers>=4.44.0",
+    "torch>=2.3.0",
+    "accelerate>=0.30.0",
+]
+gemini-native = [
+    "google-genai>=0.3.0",
+]
+dev = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.6",
+    "ruff>=0.4.4",
+]
+
+[project.scripts]
+applyforge = "main:cli"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ personal.full_name }} - {{ tailored.headline }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 0.55in 0.6in;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: "Liberation Sans", "Helvetica Neue", Arial, sans-serif;
+      font-size: 10pt;
+      line-height: 1.38;
+      color: #111827;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      border-bottom: 1.5px solid #1f2937;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 18pt;
+      margin: 0 0 2px 0;
+      letter-spacing: 0.2px;
+      color: #0f172a;
+    }
+    .headline {
+      font-size: 10.5pt;
+      font-weight: 600;
+      color: #334155;
+      margin: 0 0 4px 0;
+    }
+    .contact-line {
+      font-size: 9pt;
+      color: #374151;
+    }
+    .contact-line a {
+      color: #1d4ed8;
+      text-decoration: none;
+    }
+    section {
+      margin-bottom: 9px;
+    }
+    h2 {
+      font-size: 10.5pt;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 2px;
+      margin: 0 0 5px 0;
+      color: #0f172a;
+    }
+    p.summary {
+      margin: 0;
+    }
+    .skill-row {
+      margin: 2px 0;
+    }
+    .skill-label {
+      font-weight: 700;
+      color: #111827;
+    }
+    .exp-item {
+      margin-bottom: 8px;
+    }
+    .exp-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-weight: 700;
+    }
+    .exp-sub {
+      display: flex;
+      justify-content: space-between;
+      font-style: italic;
+      font-size: 9.3pt;
+      color: #475569;
+      margin-bottom: 3px;
+    }
+    ul {
+      margin: 2px 0 0 16px;
+      padding: 0;
+    }
+    li {
+      margin-bottom: 2.5px;
+    }
+    .edu-row, .cert-row, .proj-row {
+      margin-bottom: 3px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ personal.full_name }}</h1>
+    <div class="headline">{{ tailored.headline }}</div>
+    <div class="contact-line">
+      {{ personal.location }}
+      {% if personal.phone %} &bull; {{ personal.phone }}{% endif %}
+      {% if personal.email %} &bull; {{ personal.email }}{% endif %}
+      {% if links.linkedin %} &bull; <a href="{{ links.linkedin }}">LinkedIn</a>{% endif %}
+      {% if links.github %} &bull; <a href="{{ links.github }}">GitHub</a>{% endif %}
+      {% if links.portfolio %} &bull; <a href="{{ links.portfolio }}">Portfolio</a>{% endif %}
+    </div>
+  </header>
+
+  <section>
+    <h2>Professional Summary</h2>
+    <p class="summary">{{ tailored.summary }}</p>
+  </section>
+
+  {% if tailored.skills_highlighted %}
+  <section>
+    <h2>Technical Skills</h2>
+    {% for category, items in tailored.skills_highlighted.items() %}
+      {% if items %}
+      <div class="skill-row">
+        <span class="skill-label">{{ category.replace('_', ' ').title() }}:</span>
+        <span>{{ items | join(', ') }}</span>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section>
+    <h2>Experience</h2>
+    {% for exp in tailored.experience %}
+    <div class="exp-item">
+      <div class="exp-header">
+        <span>{{ exp.title }}</span>
+        <span>{{ exp.start_date }} &ndash; {{ exp.end_date }}</span>
+      </div>
+      <div class="exp-sub">
+        <span>{{ exp.company }}</span>
+        <span>{{ exp.location }}</span>
+      </div>
+      <ul>
+        {% for bullet in exp.bullets %}
+        <li>{{ bullet }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </section>
+
+  {% if tailored.projects %}
+  <section>
+    <h2>Selected Projects</h2>
+    {% for proj in tailored.projects %}
+    <div class="proj-row">
+      <strong>{{ proj.name }}</strong>{% if proj.url %} (<a href="{{ proj.url }}">GitHub</a>){% endif %}: {{ proj.summary }}
+      {% if proj.tools %} [{{ proj.tools | join(', ') }}]{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if tailored.education %}
+  <section>
+    <h2>Education</h2>
+    {% for edu in tailored.education %}
+    <div class="edu-row">
+      <strong>{{ edu.degree }}</strong> &mdash; {{ edu.institution }}
+      ({{ edu.graduation_year }}{% if edu.gpa %}, GPA: {{ edu.gpa }}{% endif %})
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if tailored.certifications %}
+  <section>
+    <h2>Certifications</h2>
+    {% for cert in tailored.certifications %}
+    <div class="cert-row">
+      <strong>{{ cert.name }}</strong> &mdash; {{ cert.issuer }} ({{ cert.year }})
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+</body>
+</html>

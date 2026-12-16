@@ -1,0 +1,144 @@
+app:
+  name: ApplyForge
+  version: 0.1.0
+  timezone: UTC
+  log_level: INFO
+paths:
+  canonical_resume: profile/canonical_resume.yaml
+  filters_config: config/filters.yaml
+  database: data/applied_jobs.db
+  url_queue: data/url_queue.json
+  resume_template: templates/resume_ats.html.j2
+  resumes_output_dir: output/resumes
+  outreach_output_dir: output/outreach
+  screenshots_dir: output/screenshots
+  csv_fallback_path: output/applications.csv
+  models_dir: models/qwen4
+llm:
+  strata_routing_mode: hybrid
+  temperature_fast: 0.1
+  temperature_precision: 0.2
+  max_retries: 3
+  timeout_seconds: 90
+  fast_tier:
+    provider: local_qwen4
+    model: qwen4-35b-a3b
+    fallback_provider: gemini
+    fallback_model: gemini-3.5-flash-lite
+  precision_tier:
+    provider: gemini
+    model: gemini-3.8-flash
+    fallback_provider: local_qwen4
+    fallback_model: qwen4-35b-a3b
+discovery:
+  poll_interval_minutes: 60
+  max_jobs_per_scan: 75
+  enabled_sources:
+  - greenhouse
+  - lever
+  - ashby
+  - workable
+  - smartrecruiters
+  - bamboohr
+  - workday
+  - remoteok
+  - remotive
+  - weworkremotely
+  - indeed
+  - url_queue
+  greenhouse_boards:
+  - anthropic
+  - stripe
+  lever_companies:
+  - scaleai
+  ashby_boards:
+  - openai
+  - cohere
+  - linear
+  smartrecruiters_companies: []
+  workable_accounts: []
+  bamboohr_subdomains: []
+  workday_tenants: []
+  linkedin_search_urls: []
+  indeed_rss_queries:
+  - query: Machine Learning Engineer
+    location: Remote
+  remoteok_tags:
+  - python
+  - machine-learning
+  - ai
+  remotive_queries:
+  - machine learning
+  - data analyst
+  weworkremotely_feeds:
+  - https://weworkremotely.com/categories/remote-programming-jobs.rss
+scoring:
+  min_llm_fit_score: 7.0
+  max_tailor_retries: 3
+  target_ats_score: 78.0
+  strict_fact_verification: true
+automation:
+  execution_mode: review-each
+  max_daily_applications: 15
+  auto_submit_min_ats_score: 85.0
+  auto_submit_whitelisted_portals:
+  - greenhouse
+  - lever
+  min_action_delay_sec: 1.2
+  max_action_delay_sec: 3.8
+  min_typing_delay_ms: 35
+  max_typing_delay_ms: 110
+  page_load_timeout_ms: 45000
+  screenshot_before_submit: true
+  use_stealth: true
+tracking:
+  enable_google_sheets: true
+  worksheet_name: Applications
+  always_write_csv_backup: true
+outreach_email:
+  max_daily_emails: 10
+  max_hourly_emails: 3
+  min_cooldown_seconds: 180
+  duplicate_recipient_cooldown_days: 14
+  max_links_allowed: 2
+  block_identical_body_reuse: true
+  verify_recipient_domain: true
+linkedin_safety:
+  max_daily_connections: 8
+  max_weekly_connections: 35
+  max_hourly_connections: 3
+  min_cooldown_seconds: 300
+  max_cooldown_jitter_seconds: 240
+  duplicate_profile_cooldown_days: 30
+  max_note_chars: 200
+  enforce_active_hours: true
+  active_hour_start: 8
+  active_hour_end: 21
+  min_profile_dwell_sec: 5.5
+  max_profile_dwell_sec: 12.5
+  block_identical_note_reuse: true
+  review_before_send: true
+
+# -----------------------------------------------------------------------------
+# Apply Action Strategy (Select Channels Per Job / Queue Batch)
+# -----------------------------------------------------------------------------
+apply_strategy:
+  cold_email: true                  # Tailor & prep cold email when recruiter email is found
+  cold_email_auto_send: false       # Set true to auto-send via Gmail under DeliverabilityGuard
+  portal_fill: false                # Auto-fill web portal forms via Chrome Playwright
+  linkedin_connect: false           # Run guarded LinkedIn Connect + Note flow
+  linkedin_message: false           # Run guarded LinkedIn Direct Message flow
+
+# -----------------------------------------------------------------------------
+# Mobile Remote Control (Secure HTTPS + WSS Socket)
+# -----------------------------------------------------------------------------
+remote_access:
+  enabled: true
+  bind_host: "0.0.0.0"              # 0.0.0.0 exposes LAN & Tailscale; 127.0.0.1 local-only
+  port: 8765
+  use_tls: true                     # Encrypted HTTPS + WSS using auto-generated SAN cert
+  require_token_on_localhost: false # Keep local desktop open; remote links ALWAYS require token
+  cert_file: "data/certs/applyforge.crt"
+  key_file: "data/certs/applyforge.key"
+  auth_state_file: "data/remote_auth.json"
+  session_ttl_hours: 24

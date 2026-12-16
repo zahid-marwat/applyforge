@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment, Secrets & Credentials
+.env
+.env.local
+credentials/*
+!credentials/.gitkeep
+*.json.secret
+service_account*.json
+token*.json
+
+# Personal Profile Documents
+profile/sample profile docs/
+
+# Runtime State, Browser Sessions, TLS Certs & Pairing Tokens
+data/*.db
+data/*.db-*
+data/*.sqlite
+data/*.sqlite3
+data/url_queue.json
+data/remote_auth.json
+data/certs/
+data/chrome_profile/
+data/*.crt
+data/*.key
+!data/.gitkeep
+
+# Generated Outputs & Reports
+output/resumes/*.pdf
+output/resumes/*.html
+output/outreach/*.md
+output/outreach/*.txt
+output/screenshots/*.png
+output/*.csv
+output/*.docx
+logs/
+
+# Local Model Weights (Qwen4 / Strata)
+models/**/*.gguf
+models/**/*.safetensors
+models/**/*.bin
+models/**/*.pt
+models/**/*.pth
+models/**/*.onnx
+!models/README.md
+!models/**/.gitkeep
