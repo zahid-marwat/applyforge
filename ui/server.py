@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import json
 import logging
 import subprocess
@@ -26,6 +28,7 @@ from automation.linkedin_outreach import (
 )
 from core.ats_scorer import ATSScorer
 from core.config import (
+    FilterRules,
     ROOT_DIR,
     load_app_config,
     load_canonical_resume,
@@ -42,7 +45,7 @@ from core.email_sender import (
 )
 from core.fact_verifier import FactVerifier
 from core.job_discovery import JobDiscoveryService, detect_portal
-from core.llm_client import StrataLLMClient, discover_local_qwen4_weights
+from core.llm_client import OllamaLLMClient, discover_local_qwen4_weights
 from core.models import (
     ApplicationRecord,
     ApplicationStatus,
@@ -56,6 +59,15 @@ from core.outreach_generator import (
     extract_recruiter_emails,
 )
 from core.pdf_generator import PDFGenerator
+from core.profiles import ProfileManager
+from core.scanned_store import (
+    bootstrap_scanned_jobs_from_tracker,
+    build_scanned_review_item,
+    enrich_review_item,
+    read_scanned_jobs,
+    upsert_scanned_jobs,
+    write_scanned_jobs,
+)
 from core.relevance_filter import RelevanceFilter
 from core.remote_access import (
     SESSION_COOKIE_NAME,
@@ -72,10 +84,32 @@ logger = logging.getLogger(__name__)
 UI_DIR = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(UI_DIR / "templates"))
 
-app = FastAPI(title="ApplyForge Control Center", version="0.1.0")
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    """Install Windows asyncio socket-reset filter cleanly at startup."""
+    loop = asyncio.get_running_loop()
+    default_handler = loop.get_exception_handler()
+
+    def _custom_handler(active_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError):
+            return
+        if isinstance(exc, OSError) and getattr(exc, "winerror", None) == 10054:
+            return
+        if default_handler is not None:
+            default_handler(active_loop, context)
+        else:
+            active_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_custom_handler)
+    yield
+
+
+app = FastAPI(title="ApplyForge Control Center", version="0.1.0", lifespan=_app_lifespan)
 SOCKET_HUB = RemoteSocketHub()
 _AUTH_MANAGERS: dict[str, RemoteAuthManager] = {}
 _STATE_REV = 0
+_OLLAMA_SPAWNED_PROC: subprocess.Popen[Any] | None = None
 
 
 def _bump_state_rev() -> int:
@@ -212,6 +246,15 @@ class UrlQueueToggleRequest(BaseModel):
     remove: bool = False
 
 
+class ScannedJobReviewRequest(BaseModel):
+    url: str
+    action: str  # "queue" | "skip" | "pending" | "remove"
+
+
+class ScannedJobsBulkRequest(BaseModel):
+    action: str  # "queue_all_accepted" | "clear_skipped" | "clear_filtered" | "clear_all"
+
+
 class UrlQueueStartApplyRequest(BaseModel):
     use_llm: bool = True
     email_angle: str = "hiring_manager"
@@ -239,6 +282,11 @@ class SendEmailRequest(BaseModel):
     body: str
     attachment_path: str | None = None
     allow_followup: bool = False
+    job_url: str | None = None
+
+
+class SendTailoredBatchRequest(BaseModel):
+    items: list[SendEmailRequest] = Field(default_factory=list)
 
 
 class DeliverabilityCheckRequest(BaseModel):
@@ -281,14 +329,20 @@ class ApplyPortalRequest(BaseModel):
 
 
 class ControlsUpdateRequest(BaseModel):
-    strata_routing_mode: str | None = None
+    routing_mode: str | None = None
     strict_fact_verification: bool | None = None
+    min_llm_fit_score: float | None = None
+    target_ats_score: float | None = None
+    max_tailor_retries: int | None = None
+    max_jobs_per_scan: int | None = None
     execution_mode: str | None = None
     use_stealth: bool | None = None
     screenshot_before_submit: bool | None = None
     max_daily_applications: int | None = None
     auto_submit_min_ats_score: float | None = None
     linkedin_enforce_active_hours: bool | None = None
+    linkedin_active_hour_start: int | None = None
+    linkedin_active_hour_end: int | None = None
     linkedin_review_before_send: bool | None = None
     linkedin_block_identical_note_reuse: bool | None = None
     linkedin_max_daily_connections: int | None = None
@@ -300,14 +354,58 @@ class ControlsUpdateRequest(BaseModel):
     email_max_daily: int | None = None
     email_max_hourly: int | None = None
     email_min_cooldown_seconds: int | None = None
+    email_duplicate_recipient_cooldown_days: int | None = None
     enable_google_sheets: bool | None = None
     always_write_csv_backup: bool | None = None
+    worksheet_name: str | None = None
     enabled_sources: list[str] | None = None
+    job_type_filter: str | None = None
+    remote_only: bool | None = None
+    experience_levels: list[str] | None = None
+    date_posted_max_days: int | None = None
+    exclude_keywords: list[str] | None = None
+    include_unlisted_experience: bool | None = None
+    include_unlisted_salary: bool | None = None
     apply_cold_email: bool | None = None
     apply_cold_email_auto_send: bool | None = None
     apply_portal_fill: bool | None = None
     apply_linkedin_connect: bool | None = None
     apply_linkedin_message: bool | None = None
+
+
+def _make_vault(cfg: Any) -> CredentialsVault:
+    try:
+        return CredentialsVault(
+            metadata_path=cfg.paths.accounts_metadata,
+            profile_id=cfg.profile_id,
+        )
+    except TypeError:
+        return CredentialsVault()
+
+
+def _active_output_root(cfg: Any) -> Path:
+    resumes_dir = resolve_path(cfg.paths.resumes_output_dir)
+    # profiles/<slug>/output/resumes -> profiles/<slug>/output ; output/resumes -> output
+    return resumes_dir.parent.resolve()
+
+
+def _active_settings_path(cfg: Any) -> Path:
+    return ProfileManager(root_dir=ROOT_DIR).get_profile_paths(cfg.profile_id)["settings_config"]
+
+
+def _active_filters_path(cfg: Any) -> Path:
+    return ProfileManager(root_dir=ROOT_DIR).get_profile_paths(cfg.profile_id)["filters_config"]
+
+
+def _resolve_active_rules(cfg: Any, fallback_rules: Any = None) -> FilterRules:
+    filters_path = _active_filters_path(cfg)
+    if filters_path.exists():
+        raw = yaml.safe_load(filters_path.read_text(encoding="utf-8")) or {}
+        if isinstance(raw, dict):
+            return FilterRules(**raw)
+    if fallback_rules is not None:
+        return fallback_rules
+    return load_filter_rules()
 
 
 def _build_services():
@@ -316,7 +414,7 @@ def _build_services():
     cfg = load_app_config()
     canonical = load_canonical_resume()
     rules = load_filter_rules()
-    llm_client = StrataLLMClient(cfg)
+    llm_client = OllamaLLMClient(cfg)
     tracker = ApplicationTracker(cfg)
     discovery = JobDiscoveryService(cfg)
     relevance = RelevanceFilter(config=cfg, rules=rules, llm_client=llm_client)
@@ -324,7 +422,7 @@ def _build_services():
     tailor_engine = ResumeTailor(config=cfg, llm_client=llm_client, ats_scorer=ats_scorer)
     pdf_gen = PDFGenerator(cfg)
     outreach_gen = OutreachGenerator(config=cfg, llm_client=llm_client)
-    vault = CredentialsVault()
+    vault = _make_vault(cfg)
     return {
         "cfg": cfg,
         "canonical": canonical,
@@ -351,25 +449,30 @@ def system_status() -> dict[str, Any]:
     svc = _build_services()
     cfg = svc["cfg"]
     canonical = svc["canonical"]
-    llm: StrataLLMClient = svc["llm_client"]
+    llm: OllamaLLMClient = svc["llm_client"]
     tracker: ApplicationTracker = svc["tracker"]
     weights = discover_local_qwen4_weights(cfg.env.local_model_path)
 
-    strata_online = llm._http_endpoint_reachable(cfg.env.local_llm_base_url)
+    ollama_online = llm._http_endpoint_reachable(cfg.env.local_llm_base_url)
+    ollama_models = llm.list_ollama_models(cfg.env.local_llm_base_url) if ollama_online else []
     submitted_today = tracker.count_submitted_today()
     records = tracker.list_records()
 
+    prof_info = ProfileManager(root_dir=ROOT_DIR).list_profiles()
     return {
+        "active_profile": cfg.profile_id,
+        "profiles": prof_info["profiles"],
         "candidate_name": canonical.personal.get("full_name", "Candidate"),
         "headline": canonical.summary.get("headline", ""),
         "experience_count": len(canonical.experience),
         "projects_count": len(canonical.projects),
         "skills_count": len(canonical.all_canonical_skills()),
-        "strata": {
-            "routing_mode": cfg.llm.strata_routing_mode,
+        "ollama": {
+            "routing_mode": cfg.llm.routing_mode,
             "base_url": cfg.env.local_llm_base_url,
             "model": cfg.env.local_llm_model,
-            "server_online": strata_online,
+            "server_online": ollama_online,
+            "available_models": ollama_models,
             "weights_format": weights.format,
             "weights_complete": weights.is_complete,
             "missing_shards": weights.missing_shards,
@@ -402,12 +505,13 @@ def system_status() -> dict[str, Any]:
 @app.get("/api/applications")
 def list_applications(status: str | None = None) -> dict[str, Any]:
     svc = _build_services()
+    cfg = svc["cfg"]
     tracker: ApplicationTracker = svc["tracker"]
     filter_status = ApplicationStatus(status) if status else None
     records = tracker.list_records(status=filter_status)
-    output_root = (ROOT_DIR / "output").resolve()
+    output_root = _active_output_root(cfg)
 
-    def _to_file_url(raw_path: str) -> str:
+    def _to_rel_path(raw_path: str) -> str:
         if not raw_path:
             return ""
         p = Path(raw_path).resolve()
@@ -415,15 +519,19 @@ def list_applications(status: str | None = None) -> dict[str, Any]:
             return ""
         try:
             p.relative_to(output_root)
-            return f"/api/files?path={p.relative_to(ROOT_DIR).as_posix()}"
+            return p.relative_to(ROOT_DIR).as_posix()
         except ValueError:
             return ""
 
     items: list[dict[str, Any]] = []
     for r in records:
         row = r.model_dump()
-        row["resume_file_url"] = _to_file_url(r.pdf_path)
-        row["outreach_file_url"] = _to_file_url(r.outreach_path)
+        pdf_rel = _to_rel_path(r.pdf_path)
+        out_rel = _to_rel_path(r.outreach_path)
+        row["resume_rel_path"] = pdf_rel
+        row["outreach_rel_path"] = out_rel
+        row["resume_file_url"] = f"/api/files?path={pdf_rel}" if pdf_rel else ""
+        row["outreach_file_url"] = f"/api/files?path={out_rel}" if out_rel else ""
         items.append(row)
     return {"applications": items}
 
@@ -451,6 +559,7 @@ def run_scan(use_llm: bool = False) -> dict[str, Any]:
     svc = _build_services()
     discovery: JobDiscoveryService = svc["discovery"]
     relevance: RelevanceFilter = svc["relevance"]
+    relevance.rules = _resolve_active_rules(svc["cfg"], fallback_rules=relevance.rules)
     tracker: ApplicationTracker = svc["tracker"]
     canonical: CanonicalResume = svc["canonical"]
 
@@ -459,12 +568,35 @@ def run_scan(use_llm: bool = False) -> dict[str, Any]:
     filtered = 0
     duplicates = 0
     processed: list[dict[str, Any]] = []
+    backfill_entries: list[dict[str, Any]] = []
+    existing_review_keys = {
+        str(it.get("normalized_url") or it.get("url") or "").strip().rstrip("/")
+        for it in read_scanned_jobs(svc["cfg"].profile_id, root_dir=ROOT_DIR)
+    }
 
     for job in jobs:
         if not job.url:
             continue
         if tracker.is_duplicate(job):
             duplicates += 1
+            norm_k = job.normalized_url.strip().rstrip("/")
+            if norm_k not in existing_review_keys:
+                rec = ApplicationRecord(
+                    url=job.url,
+                    normalized_url=job.normalized_url,
+                    requisition_id=job.requisition_id,
+                    company_role_hash=job.company_role_hash,
+                    company=job.company,
+                    title=job.title,
+                    portal=job.portal.value,
+                    location=job.location,
+                    status=ApplicationStatus.DISCOVERED,
+                    notes="Synced existing discovered job into review list.",
+                )
+                backfill_entries.append(
+                    build_scanned_review_item(job=job, record=rec, passed_rules=True)
+                )
+                existing_review_keys.add(norm_k)
             continue
         rel = relevance.evaluate(job=job, canonical=canonical, use_llm=use_llm)
         status = ApplicationStatus.DISCOVERED if rel.accepted else ApplicationStatus.FILTERED_OUT
@@ -487,13 +619,29 @@ def run_scan(use_llm: bool = False) -> dict[str, Any]:
             accepted += 1
         else:
             filtered += 1
-        processed.append(rec.model_dump())
+        processed.append(
+            build_scanned_review_item(
+                job=job,
+                record=rec,
+                passed_rules=rel.passed_rules,
+                match_percent=rel.match_percent,
+                match_reasons=rel.match_reasons,
+            )
+        )
+
+    review_items = upsert_scanned_jobs(
+        svc["cfg"].profile_id,
+        [*processed, *backfill_entries],
+        root_dir=ROOT_DIR,
+    )
+    _bump_state_rev()
 
     return {
         "discovered": len(jobs),
         "accepted": accepted,
         "filtered_out": filtered,
         "duplicates_skipped": duplicates,
+        "review_count": len(review_items),
         "items": processed,
     }
 
@@ -645,9 +793,10 @@ def tailor_single_job(payload: TailorJobRequest) -> dict[str, Any]:
 
 @app.get("/api/files")
 def serve_output_file(path: str) -> FileResponse:
-    """Safely serve generated resumes/outreach/screenshots inside output/."""
+    """Safely serve generated resumes/outreach/screenshots inside the active profile's output/."""
+    cfg = load_app_config()
     target = (ROOT_DIR / path).resolve()
-    output_root = (ROOT_DIR / "output").resolve()
+    output_root = _active_output_root(cfg)
     try:
         target.relative_to(output_root)
     except ValueError as exc:
@@ -657,14 +806,19 @@ def serve_output_file(path: str) -> FileResponse:
     return FileResponse(path=str(target))
 
 
+def _profile_config_mapping(name: str, cfg: Any) -> Path | None:
+    mapping = {
+        "canonical_resume": resolve_path(cfg.paths.canonical_resume),
+        "filters": resolve_path(cfg.paths.filters_config),
+        "settings": _active_settings_path(cfg),
+    }
+    return mapping.get(name)
+
+
 @app.get("/api/config/{name}")
 def get_config_file(name: str) -> dict[str, str]:
-    mapping = {
-        "canonical_resume": resolve_path("profile/canonical_resume.yaml"),
-        "filters": resolve_path("config/filters.yaml"),
-        "settings": resolve_path("config/settings.yaml"),
-    }
-    target = mapping.get(name)
+    cfg = load_app_config()
+    target = _profile_config_mapping(name, cfg)
     if target is None or not target.exists():
         raise HTTPException(status_code=404, detail="Config file not found.")
     return {"name": name, "path": str(target), "content": target.read_text(encoding="utf-8")}
@@ -672,12 +826,8 @@ def get_config_file(name: str) -> dict[str, str]:
 
 @app.post("/api/config/{name}")
 def save_config_file(name: str, payload: ConfigSaveRequest) -> dict[str, str]:
-    mapping = {
-        "canonical_resume": resolve_path("profile/canonical_resume.yaml"),
-        "filters": resolve_path("config/filters.yaml"),
-        "settings": resolve_path("config/settings.yaml"),
-    }
-    target = mapping.get(name)
+    cfg = load_app_config()
+    target = _profile_config_mapping(name, cfg)
     if target is None:
         raise HTTPException(status_code=404, detail="Unknown config key.")
     try:
@@ -741,6 +891,13 @@ def _format_queue_items(entries: list[Any]) -> list[dict[str, Any]]:
                     "keep": bool(entry.get("keep", True)),
                     "status": str(entry.get("status", "QUEUED")),
                     "tailored_ats_score": entry.get("tailored_ats_score"),
+                    "outreach_subject": str(entry.get("outreach_subject", "")),
+                    "outreach_body": str(entry.get("outreach_body", "")),
+                    "linkedin_note": str(entry.get("linkedin_note", "")),
+                    "pdf_rel_path": str(entry.get("pdf_rel_path", "")),
+                    "html_url": str(entry.get("html_url", "")),
+                    "pdf_url": str(entry.get("pdf_url", "")),
+                    "email_status": str(entry.get("email_status", "")),
                 }
             )
     return formatted
@@ -750,6 +907,184 @@ def _format_queue_items(entries: list[Any]) -> list[dict[str, Any]]:
 def get_url_queue() -> dict[str, Any]:
     _, entries = _read_raw_url_queue()
     return {"urls": entries, "items": _format_queue_items(entries)}
+
+
+def _read_scanned_jobs(cfg: Any) -> list[dict[str, Any]]:
+    return read_scanned_jobs(cfg.profile_id, root_dir=ROOT_DIR)
+
+
+def _write_scanned_jobs(cfg: Any, items: list[dict[str, Any]]) -> None:
+    write_scanned_jobs(cfg.profile_id, items, root_dir=ROOT_DIR)
+
+
+def _enqueue_hydrated_items(entries_to_add: list[dict[str, Any]]) -> int:
+    q_path, existing = _read_raw_url_queue()
+    q_path.parent.mkdir(parents=True, exist_ok=True)
+    seen_urls = {
+        (e.strip() if isinstance(e, str) else str(e.get("url", "")).strip())
+        for e in existing
+        if isinstance(e, (str, dict))
+    }
+    added = 0
+    for item in entries_to_add:
+        clean_url = str(item.get("url", "")).strip()
+        if not clean_url or clean_url in seen_urls:
+            continue
+        existing.append(
+            {
+                "url": clean_url,
+                "company": str(item.get("company", "")).strip(),
+                "title": str(item.get("title", "")).strip(),
+                "location": str(item.get("location", "Remote")).strip() or "Remote",
+                "description": str(item.get("description", "")).strip(),
+                "recruiter_email": str(item.get("recruiter_email", "")).strip(),
+                "linkedin_profile_url": str(item.get("linkedin_profile_url", "")).strip(),
+                "keep": True,
+                "status": "QUEUED",
+            }
+        )
+        seen_urls.add(clean_url)
+        added += 1
+    if added:
+        q_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    return added
+
+
+def _scanned_counts(items: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "total": len(items),
+        "accepted": sum(1 for i in items if i.get("status") == ApplicationStatus.DISCOVERED.value),
+        "filtered_out": sum(1 for i in items if i.get("status") == ApplicationStatus.FILTERED_OUT.value),
+        "pending": sum(1 for i in items if i.get("review_state", "PENDING") == "PENDING"),
+        "queued": sum(1 for i in items if i.get("review_state") == "QUEUED"),
+        "skipped": sum(1 for i in items if i.get("review_state") == "SKIPPED"),
+    }
+
+
+@app.get("/api/scanned-jobs")
+def get_scanned_jobs(status_filter: str = "all") -> dict[str, Any]:
+    """Return persisted scanned jobs for interactive user review."""
+    svc = _build_services()
+    cfg = svc["cfg"]
+    raw_items = bootstrap_scanned_jobs_from_tracker(
+        cfg.profile_id,
+        svc["tracker"],
+        only_if_missing=True,
+        root_dir=ROOT_DIR,
+    )
+    items = [enrich_review_item(dict(i)) for i in raw_items]
+    flt = (status_filter or "all").strip().lower()
+    if flt == "accepted":
+        filtered = [i for i in items if i.get("status") == ApplicationStatus.DISCOVERED.value]
+    elif flt == "filtered_out":
+        filtered = [i for i in items if i.get("status") == ApplicationStatus.FILTERED_OUT.value]
+    elif flt == "pending":
+        filtered = [i for i in items if i.get("review_state", "PENDING") == "PENDING"]
+    elif flt == "queued":
+        filtered = [i for i in items if i.get("review_state") == "QUEUED"]
+    elif flt == "skipped":
+        filtered = [i for i in items if i.get("review_state") == "SKIPPED"]
+    elif flt == "likely_closed":
+        filtered = [i for i in items if (i.get("advisories") or {}).get("likely_closed")]
+    else:
+        filtered = items
+    counts = _scanned_counts(items)
+    counts["likely_closed"] = sum(1 for i in items if (i.get("advisories") or {}).get("likely_closed"))
+    return {"items": filtered, "counts": counts}
+
+
+@app.post("/api/scanned-jobs/review")
+def review_scanned_job(payload: ScannedJobReviewRequest) -> dict[str, Any]:
+    """Approve/queue, skip, reset to pending, or remove a scanned job from the review list."""
+    target = payload.url.strip().rstrip("/")
+    action = payload.action.strip().lower()
+    if not target or action not in {"queue", "skip", "pending", "remove"}:
+        raise HTTPException(status_code=400, detail="Valid url and action (queue|skip|pending|remove) are required.")
+
+    svc = _build_services()
+    cfg = svc["cfg"]
+    tracker: ApplicationTracker = svc["tracker"]
+    items = _read_scanned_jobs(cfg)
+
+    matched: dict[str, Any] | None = None
+    next_items: list[dict[str, Any]] = []
+    for item in items:
+        item_url = str(item.get("url", "")).strip().rstrip("/")
+        item_norm = str(item.get("normalized_url", "")).strip().rstrip("/")
+        if target in {item_url, item_norm}:
+            matched = item
+            if action == "remove":
+                continue
+            if action == "queue":
+                item["review_state"] = "QUEUED"
+            elif action == "skip":
+                item["review_state"] = "SKIPPED"
+            else:
+                item["review_state"] = "PENDING"
+        next_items.append(item)
+
+    if matched is None:
+        raise HTTPException(status_code=404, detail="Scanned job not found in review list.")
+
+    if action == "queue":
+        _enqueue_hydrated_items([matched])
+    elif action == "skip":
+        norm_key = str(matched.get("normalized_url") or matched.get("url", "")).rstrip("/")
+        for rec in tracker.list_records():
+            if rec.normalized_url.rstrip("/") == norm_key or rec.url.rstrip("/") == norm_key:
+                rec.status = ApplicationStatus.SKIPPED
+                tracker.upsert_record(rec)
+                break
+
+    _write_scanned_jobs(cfg, next_items)
+    _bump_state_rev()
+    return {"status": "ok", "action": action, "items": next_items, "counts": _scanned_counts(next_items)}
+
+
+@app.post("/api/scanned-jobs/bulk")
+def bulk_scanned_jobs(payload: ScannedJobsBulkRequest) -> dict[str, Any]:
+    """Batch actions on the scanned jobs review list."""
+    action = payload.action.strip().lower()
+    if action not in {"queue_all_accepted", "clear_skipped", "clear_filtered", "clear_all", "sync_tracker"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported bulk action: {payload.action}")
+
+    svc = _build_services()
+    cfg = svc["cfg"]
+    items = _read_scanned_jobs(cfg)
+    added = 0
+
+    if action == "queue_all_accepted":
+        to_queue = [
+            it
+            for it in items
+            if it.get("status") == ApplicationStatus.DISCOVERED.value
+            and it.get("review_state", "PENDING") == "PENDING"
+        ]
+        added = _enqueue_hydrated_items(to_queue)
+        for it in to_queue:
+            it["review_state"] = "QUEUED"
+    elif action == "clear_skipped":
+        items = [it for it in items if it.get("review_state") != "SKIPPED"]
+    elif action == "clear_filtered":
+        items = [
+            it
+            for it in items
+            if it.get("status") != ApplicationStatus.FILTERED_OUT.value
+            and it.get("review_state") != "SKIPPED"
+        ]
+    elif action == "clear_all":
+        items = []
+    elif action == "sync_tracker":
+        items = bootstrap_scanned_jobs_from_tracker(
+            cfg.profile_id,
+            svc["tracker"],
+            only_if_missing=False,
+            root_dir=ROOT_DIR,
+        )
+
+    _write_scanned_jobs(cfg, items)
+    _bump_state_rev()
+    return {"status": "ok", "queued_count": added, "items": items, "counts": _scanned_counts(items)}
 
 
 @app.post("/api/url-queue")
@@ -1051,6 +1386,14 @@ def start_apply_for_queued_jobs(payload: UrlQueueStartApplyRequest) -> dict[str,
             entry["linkedin_profile_url"] = outcome["detected_linkedin_profile"]
         entry["status"] = "TAILORED"
         entry["tailored_ats_score"] = outcome["ats_report"]["tailored_score"]
+        entry["outreach_subject"] = outcome["outreach"].get("cold_email_subject", "")
+        entry["outreach_body"] = outcome["outreach"].get("cold_email_body", "")
+        entry["linkedin_note"] = outcome["outreach"].get("linkedin_connection_note", "")
+        entry["pdf_rel_path"] = outcome.get("pdf_rel_path", "")
+        entry["html_url"] = outcome.get("html_url", "")
+        entry["pdf_url"] = outcome.get("pdf_url") or ""
+        email_action = outcome["channel_actions"].get("cold_email", {})
+        entry["email_status"] = email_action.get("status", "ready_for_send")
         existing[idx] = entry
         results.append(outcome)
 
@@ -1068,6 +1411,8 @@ def start_apply_for_queued_jobs(payload: UrlQueueStartApplyRequest) -> dict[str,
                 str(ROOT_DIR / "main.py"),
                 "--mode",
                 "apply",
+                "--profile",
+                cfg.profile_id,
                 "--auto-submit" if auto_submit else "--review",
             ]
             subprocess.Popen(cmd, cwd=str(ROOT_DIR), stdin=subprocess.DEVNULL)
@@ -1101,21 +1446,22 @@ def trigger_bootstrap_chrome() -> dict[str, str]:
             status_code=400,
             detail="Playwright is not installed in this Python environment. Run: pip install -r requirements.txt && playwright install chromium",
         ) from exc
+    cfg = load_app_config()
     subprocess.Popen(
-        [sys.executable, str(ROOT_DIR / "main.py"), "--mode", "bootstrap-chrome"],
+        [sys.executable, str(ROOT_DIR / "main.py"), "--mode", "bootstrap-chrome", "--profile", cfg.profile_id],
         stdin=subprocess.DEVNULL,
     )
-    return {"status": "launched", "message": "Persistent Chrome profile window launched."}
+    return {"status": "launched", "message": f"Persistent Chrome profile window launched for '{cfg.profile_id}'."}
 
 
 @app.get("/api/accounts/status")
 def get_accounts_status() -> dict[str, Any]:
-    return CredentialsVault().status()
+    return _make_vault(load_app_config()).status()
 
 
 @app.post("/api/accounts/gmail")
 def save_gmail_account(payload: GmailVaultRequest) -> dict[str, Any]:
-    vault = CredentialsVault()
+    vault = _make_vault(load_app_config())
     try:
         vault.save_gmail_app_password(payload.gmail_address, payload.app_password)
     except Exception as exc:
@@ -1125,14 +1471,24 @@ def save_gmail_account(payload: GmailVaultRequest) -> dict[str, Any]:
 
 @app.delete("/api/accounts/gmail")
 def delete_gmail_account() -> dict[str, Any]:
-    vault = CredentialsVault()
+    vault = _make_vault(load_app_config())
     vault.delete_gmail_app_password()
     return vault.status()
 
 
+@app.post("/api/accounts/gmail/test")
+def test_gmail_account() -> dict[str, Any]:
+    cfg = load_app_config()
+    sender = GmailSender(vault=_make_vault(cfg), config=cfg)
+    try:
+        return sender.verify_connection()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/accounts/gemini")
 def save_gemini_vault(payload: GeminiVaultRequest) -> dict[str, Any]:
-    vault = CredentialsVault()
+    vault = _make_vault(load_app_config())
     try:
         vault.save_gemini_api_key(payload.api_key)
     except Exception as exc:
@@ -1144,7 +1500,7 @@ def save_gemini_vault(payload: GeminiVaultRequest) -> dict[str, Any]:
 
 @app.delete("/api/accounts/gemini")
 def delete_gemini_vault() -> dict[str, Any]:
-    vault = CredentialsVault()
+    vault = _make_vault(load_app_config())
     vault.delete_gemini_api_key()
     if hasattr(load_app_config, "cache_clear"):
         load_app_config.cache_clear()
@@ -1191,15 +1547,54 @@ def get_email_quota() -> dict[str, Any]:
     return EmailSendLedger(svc["cfg"]).quota_status()
 
 
+def _resolve_attachment_safe(attachment_path: str | None, cfg: Any) -> Path | None:
+    if not attachment_path:
+        return None
+    candidate = (ROOT_DIR / attachment_path).resolve()
+    output_root = _active_output_root(cfg)
+    try:
+        candidate.relative_to(output_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Attachment must reside inside active profile output/.") from exc
+    return candidate if candidate.exists() and candidate.is_file() else None
+
+
+def _mark_email_sent_in_state(
+    svc: dict[str, Any],
+    *,
+    job_url: str | None,
+    to_email: str,
+) -> None:
+    clean_url = (job_url or "").strip().rstrip("/")
+    if not clean_url:
+        return
+    q_path, existing = _read_raw_url_queue()
+    dirty = False
+    for entry in existing:
+        if isinstance(entry, dict) and str(entry.get("url", "")).strip().rstrip("/") == clean_url:
+            entry["email_status"] = "sent"
+            if to_email and not entry.get("recruiter_email"):
+                entry["recruiter_email"] = to_email
+            dirty = True
+    if dirty:
+        q_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+
+    tracker: ApplicationTracker = svc["tracker"]
+    for rec in tracker.list_records():
+        if rec.url.strip().rstrip("/") == clean_url or rec.normalized_url.strip().rstrip("/") == clean_url:
+            tag = f"Cold Email Sent ({to_email})"
+            if tag not in (rec.notes or ""):
+                rec.notes = f"{rec.notes} | {tag}".strip(" |")
+            tracker.upsert_record(rec)
+            break
+    _bump_state_rev()
+
+
 @app.post("/api/outreach/check-deliverability")
 def check_email_deliverability(payload: DeliverabilityCheckRequest) -> dict[str, Any]:
     svc = _build_services()
     cfg = svc["cfg"]
-    attach_file: Path | None = None
-    if payload.attachment_path:
-        candidate = (ROOT_DIR / payload.attachment_path).resolve()
-        if candidate.exists() and candidate.is_file():
-            attach_file = candidate
+    attach_file = _resolve_attachment_safe(payload.attachment_path, cfg)
 
     guard = DeliverabilityGuard(config=cfg, ledger=EmailSendLedger(cfg))
     report = guard.inspect(
@@ -1221,21 +1616,11 @@ def send_cold_email(payload: SendEmailRequest) -> dict[str, Any]:
     cfg = svc["cfg"]
     vault: CredentialsVault = svc["vault"]
     canonical: CanonicalResume = svc["canonical"]
-
-    attach_file: Path | None = None
-    if payload.attachment_path:
-        candidate = (ROOT_DIR / payload.attachment_path).resolve()
-        output_root = (ROOT_DIR / "output").resolve()
-        try:
-            candidate.relative_to(output_root)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Attachment must reside inside output/.") from exc
-        if candidate.exists() and candidate.is_file():
-            attach_file = candidate
+    attach_file = _resolve_attachment_safe(payload.attachment_path, cfg)
 
     sender = GmailSender(vault=vault, config=cfg)
     try:
-        return sender.send_email(
+        res = sender.send_email(
             to_email=payload.to_email,
             subject=payload.subject,
             body=payload.body,
@@ -1243,12 +1628,94 @@ def send_cold_email(payload: SendEmailRequest) -> dict[str, Any]:
             from_name=str(canonical.personal.get("full_name", "")),
             allow_followup=payload.allow_followup,
         )
+        _mark_email_sent_in_state(svc, job_url=payload.job_url, to_email=payload.to_email)
+        return res
     except RateLimitExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except (SpamGuardBlockedError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gmail SMTP send failed: {exc}") from exc
+
+
+@app.post("/api/outreach/send-tailored-batch")
+def send_tailored_email_batch(payload: SendTailoredBatchRequest) -> dict[str, Any]:
+    """Proceed and send a reviewed batch of tailored outreach emails under anti-spam rate guards."""
+    svc = _build_services()
+    cfg = svc["cfg"]
+    vault: CredentialsVault = svc["vault"]
+    canonical: CanonicalResume = svc["canonical"]
+    sender = GmailSender(vault=vault, config=cfg)
+
+    results: list[dict[str, Any]] = []
+    sent_count = 0
+    failed_count = 0
+
+    for item in payload.items:
+        to_addr = item.to_email.strip()
+        if not to_addr:
+            failed_count += 1
+            results.append({"job_url": item.job_url, "to_email": "", "status": "skipped", "detail": "Missing recipient email."})
+            continue
+        try:
+            attach_file = _resolve_attachment_safe(item.attachment_path, cfg)
+            res = sender.send_email(
+                to_email=to_addr,
+                subject=item.subject,
+                body=item.body,
+                attachment_path=attach_file,
+                from_name=str(canonical.personal.get("full_name", "")),
+                allow_followup=item.allow_followup,
+            )
+            _mark_email_sent_in_state(svc, job_url=item.job_url, to_email=to_addr)
+            sent_count += 1
+            results.append({"job_url": item.job_url, "to_email": to_addr, "status": "sent", **res})
+        except Exception as exc:
+            failed_count += 1
+            results.append({"job_url": item.job_url, "to_email": to_addr, "status": "failed", "detail": str(exc)})
+
+    return {"sent_count": sent_count, "failed_count": failed_count, "results": results}
+
+
+@app.get("/api/outreach/draft")
+def get_outreach_draft(path: str) -> dict[str, Any]:
+    """Parse a saved outreach markdown artifact into structured subject/body/LinkedIn note fields."""
+    cfg = load_app_config()
+    target = (ROOT_DIR / path).resolve()
+    output_root = _active_output_root(cfg)
+    try:
+        target.relative_to(output_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Invalid outreach path.") from exc
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Outreach file not found.")
+
+    text = target.read_text(encoding="utf-8", errors="replace")
+    subject = ""
+    body = ""
+    linkedin_note = ""
+
+    # Expected markdown sections from OutreachGenerator.generate()
+    if "## Cold Email" in text:
+        sec = text.split("## Cold Email", 1)[1].split("## ", 1)[0]
+        body_lines: list[str] = []
+        for line in sec.splitlines():
+            low = line.strip().lower()
+            if not subject and (low.startswith("**subject**:") or low.startswith("**subject:**") or low.startswith("subject:")):
+                subject = line.split(":", 1)[1].strip().lstrip("*").strip()
+            else:
+                body_lines.append(line)
+        body = "\n".join(body_lines).strip()
+    if "## LinkedIn Connection Note" in text:
+        li_sec = text.split("## LinkedIn Connection Note", 1)[1].split("## ", 1)[0]
+        linkedin_note = li_sec.strip()
+
+    return {
+        "cold_email_subject": subject,
+        "cold_email_body": body,
+        "linkedin_connection_note": linkedin_note,
+        "raw": text,
+    }
 
 
 @app.get("/api/linkedin/quota")
@@ -1335,22 +1802,45 @@ ALL_DISCOVERY_SOURCES: tuple[str, ...] = (
     "remoteok",
     "remotive",
     "weworkremotely",
+    "workingnomads",
+    "careers_page",
+    "teamtailor",
+    "recruitee",
+    "pinpoint",
+    "comeet",
+    "rippling",
+    "dover",
+    "jazzhr",
+    "zoho_recruit",
+    "gem",
     "linkedin",
     "indeed",
     "url_queue",
 )
 
 
-def _serialize_controls(cfg: Any) -> dict[str, Any]:
+VALID_JOB_TYPE_FILTERS: tuple[str, ...] = ("all", "remote_only", "hybrid", "onsite")
+VALID_EXPERIENCE_LEVELS: tuple[str, ...] = ("fresher", "entry", "mid", "senior", "lead", "management")
+
+
+def _serialize_controls(cfg: Any, rules: FilterRules | None = None) -> dict[str, Any]:
+    active_rules = _resolve_active_rules(cfg, fallback_rules=rules)
+    effective_jt = active_rules.effective_job_type
     return {
-        "strata_routing_mode": cfg.llm.strata_routing_mode,
+        "routing_mode": cfg.llm.routing_mode,
         "strict_fact_verification": cfg.scoring.strict_fact_verification,
+        "min_llm_fit_score": cfg.scoring.min_llm_fit_score,
+        "target_ats_score": cfg.scoring.target_ats_score,
+        "max_tailor_retries": cfg.scoring.max_tailor_retries,
+        "max_jobs_per_scan": cfg.discovery.max_jobs_per_scan,
         "execution_mode": cfg.automation.execution_mode,
         "use_stealth": cfg.automation.use_stealth,
         "screenshot_before_submit": cfg.automation.screenshot_before_submit,
         "max_daily_applications": cfg.automation.max_daily_applications,
         "auto_submit_min_ats_score": cfg.automation.auto_submit_min_ats_score,
         "linkedin_enforce_active_hours": cfg.linkedin_safety.enforce_active_hours,
+        "linkedin_active_hour_start": cfg.linkedin_safety.active_hour_start,
+        "linkedin_active_hour_end": cfg.linkedin_safety.active_hour_end,
         "linkedin_review_before_send": cfg.linkedin_safety.review_before_send,
         "linkedin_block_identical_note_reuse": cfg.linkedin_safety.block_identical_note_reuse,
         "linkedin_max_daily_connections": cfg.linkedin_safety.max_daily_connections,
@@ -1362,10 +1852,21 @@ def _serialize_controls(cfg: Any) -> dict[str, Any]:
         "email_max_daily": cfg.outreach_email.max_daily_emails,
         "email_max_hourly": cfg.outreach_email.max_hourly_emails,
         "email_min_cooldown_seconds": cfg.outreach_email.min_cooldown_seconds,
+        "email_duplicate_recipient_cooldown_days": cfg.outreach_email.duplicate_recipient_cooldown_days,
         "enable_google_sheets": cfg.tracking.enable_google_sheets,
         "always_write_csv_backup": cfg.tracking.always_write_csv_backup,
+        "worksheet_name": cfg.tracking.worksheet_name,
         "enabled_sources": list(cfg.discovery.enabled_sources),
         "available_sources": list(ALL_DISCOVERY_SOURCES),
+        "job_type_filter": effective_jt,
+        "available_job_types": list(VALID_JOB_TYPE_FILTERS),
+        "remote_only": effective_jt == "remote_only",
+        "experience_levels": list(active_rules.experience_levels),
+        "available_experience_levels": list(VALID_EXPERIENCE_LEVELS),
+        "date_posted_max_days": int(active_rules.date_posted_max_days),
+        "exclude_keywords": list(active_rules.exclude_keywords),
+        "include_unlisted_experience": bool(active_rules.include_unlisted_experience),
+        "include_unlisted_salary": bool(active_rules.include_unlisted_salary),
         "apply_cold_email": cfg.apply_strategy.cold_email,
         "apply_cold_email_auto_send": cfg.apply_strategy.cold_email_auto_send,
         "apply_portal_fill": cfg.apply_strategy.portal_fill,
@@ -1378,7 +1879,7 @@ def _serialize_controls(cfg: Any) -> dict[str, Any]:
 def get_controls() -> dict[str, Any]:
     """Return all live ApplyForge toggle switches and numeric safety controls."""
     svc = _build_services()
-    return _serialize_controls(svc["cfg"])
+    return _serialize_controls(svc["cfg"], rules=svc.get("rules"))
 
 
 @app.post("/api/controls")
@@ -1388,12 +1889,20 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
     cfg = svc["cfg"]
 
     valid_routing = {"hybrid", "local_only", "cloud_only", "auto_escalate"}
-    if payload.strata_routing_mode is not None:
-        if payload.strata_routing_mode not in valid_routing:
-            raise HTTPException(status_code=400, detail=f"Invalid routing mode: {payload.strata_routing_mode}")
-        cfg.llm.strata_routing_mode = payload.strata_routing_mode
+    if payload.routing_mode is not None:
+        if payload.routing_mode not in valid_routing:
+            raise HTTPException(status_code=400, detail=f"Invalid routing mode: {payload.routing_mode}")
+        cfg.llm.routing_mode = payload.routing_mode
     if payload.strict_fact_verification is not None:
         cfg.scoring.strict_fact_verification = payload.strict_fact_verification
+    if payload.min_llm_fit_score is not None:
+        cfg.scoring.min_llm_fit_score = max(1.0, min(10.0, payload.min_llm_fit_score))
+    if payload.target_ats_score is not None:
+        cfg.scoring.target_ats_score = max(0.0, min(100.0, payload.target_ats_score))
+    if payload.max_tailor_retries is not None:
+        cfg.scoring.max_tailor_retries = max(1, min(10, payload.max_tailor_retries))
+    if payload.max_jobs_per_scan is not None:
+        cfg.discovery.max_jobs_per_scan = max(5, min(1000, payload.max_jobs_per_scan))
     if payload.execution_mode is not None:
         if payload.execution_mode not in {"review-each", "auto-submit"}:
             raise HTTPException(status_code=400, detail="execution_mode must be review-each or auto-submit")
@@ -1409,6 +1918,10 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
 
     if payload.linkedin_enforce_active_hours is not None:
         cfg.linkedin_safety.enforce_active_hours = payload.linkedin_enforce_active_hours
+    if payload.linkedin_active_hour_start is not None:
+        cfg.linkedin_safety.active_hour_start = max(0, min(23, payload.linkedin_active_hour_start))
+    if payload.linkedin_active_hour_end is not None:
+        cfg.linkedin_safety.active_hour_end = max(0, min(23, payload.linkedin_active_hour_end))
     if payload.linkedin_review_before_send is not None:
         cfg.linkedin_safety.review_before_send = payload.linkedin_review_before_send
     if payload.linkedin_block_identical_note_reuse is not None:
@@ -1432,11 +1945,15 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
         cfg.outreach_email.max_hourly_emails = max(1, payload.email_max_hourly)
     if payload.email_min_cooldown_seconds is not None:
         cfg.outreach_email.min_cooldown_seconds = max(0, payload.email_min_cooldown_seconds)
+    if payload.email_duplicate_recipient_cooldown_days is not None:
+        cfg.outreach_email.duplicate_recipient_cooldown_days = max(0, payload.email_duplicate_recipient_cooldown_days)
 
     if payload.enable_google_sheets is not None:
         cfg.tracking.enable_google_sheets = payload.enable_google_sheets
     if payload.always_write_csv_backup is not None:
         cfg.tracking.always_write_csv_backup = payload.always_write_csv_backup
+    if payload.worksheet_name is not None and payload.worksheet_name.strip():
+        cfg.tracking.worksheet_name = payload.worksheet_name.strip()
     if payload.enabled_sources is not None:
         allowed = set(ALL_DISCOVERY_SOURCES)
         cfg.discovery.enabled_sources = [s for s in payload.enabled_sources if s in allowed]
@@ -1451,19 +1968,65 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
     if payload.apply_linkedin_message is not None:
         cfg.apply_strategy.linkedin_message = payload.apply_linkedin_message
 
-    # Persist into config/settings.yaml when running inside workspace (never mock paths)
-    settings_path = ROOT_DIR / "config" / "settings.yaml"
+    active_rules = _resolve_active_rules(cfg, fallback_rules=svc.get("rules"))
+    next_job_type = active_rules.effective_job_type
+    next_remote_only = next_job_type == "remote_only"
+    filters_dirty = False
+    if payload.job_type_filter is not None:
+        cand_jt = payload.job_type_filter.strip().lower()
+        if cand_jt not in VALID_JOB_TYPE_FILTERS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid job_type_filter '{payload.job_type_filter}'. Choose one of: {', '.join(VALID_JOB_TYPE_FILTERS)}",
+            )
+        next_job_type = cand_jt
+        next_remote_only = cand_jt == "remote_only"
+        filters_dirty = True
+    elif payload.remote_only is not None:
+        next_remote_only = bool(payload.remote_only)
+        next_job_type = "remote_only" if next_remote_only else ("all" if next_job_type == "remote_only" else next_job_type)
+        filters_dirty = True
+
+    active_rules.job_type_filter = next_job_type
+    active_rules.remote_only = next_remote_only
+
+    if payload.experience_levels is not None:
+        allowed_lvls = set(VALID_EXPERIENCE_LEVELS)
+        active_rules.experience_levels = [
+            lvl.strip().lower() for lvl in payload.experience_levels if lvl.strip().lower() in allowed_lvls
+        ]
+        filters_dirty = True
+    if payload.date_posted_max_days is not None:
+        active_rules.date_posted_max_days = max(0, int(payload.date_posted_max_days))
+        filters_dirty = True
+    if payload.exclude_keywords is not None:
+        active_rules.exclude_keywords = [k.strip() for k in payload.exclude_keywords if k.strip()]
+        filters_dirty = True
+    if payload.include_unlisted_experience is not None:
+        active_rules.include_unlisted_experience = bool(payload.include_unlisted_experience)
+        filters_dirty = True
+    if payload.include_unlisted_salary is not None:
+        active_rules.include_unlisted_salary = bool(payload.include_unlisted_salary)
+        filters_dirty = True
+
+    # Persist into active profile's settings.yaml when running inside workspace (never mock paths)
+    settings_path = _active_settings_path(cfg)
     if settings_path.exists():
         raw = yaml.safe_load(settings_path.read_text(encoding="utf-8")) or {}
         if isinstance(raw, dict):
-            raw.setdefault("llm", {})["strata_routing_mode"] = cfg.llm.strata_routing_mode
+            raw.setdefault("llm", {})["routing_mode"] = cfg.llm.routing_mode
             raw.setdefault("scoring", {})["strict_fact_verification"] = cfg.scoring.strict_fact_verification
+            raw["scoring"]["min_llm_fit_score"] = cfg.scoring.min_llm_fit_score
+            raw["scoring"]["target_ats_score"] = cfg.scoring.target_ats_score
+            raw["scoring"]["max_tailor_retries"] = cfg.scoring.max_tailor_retries
             raw.setdefault("automation", {})["execution_mode"] = cfg.automation.execution_mode
             raw["automation"]["use_stealth"] = cfg.automation.use_stealth
             raw["automation"]["screenshot_before_submit"] = cfg.automation.screenshot_before_submit
             raw["automation"]["max_daily_applications"] = cfg.automation.max_daily_applications
             raw["automation"]["auto_submit_min_ats_score"] = cfg.automation.auto_submit_min_ats_score
             raw.setdefault("linkedin_safety", {})["enforce_active_hours"] = cfg.linkedin_safety.enforce_active_hours
+            raw["linkedin_safety"]["active_hour_start"] = cfg.linkedin_safety.active_hour_start
+            raw["linkedin_safety"]["active_hour_end"] = cfg.linkedin_safety.active_hour_end
             raw["linkedin_safety"]["review_before_send"] = cfg.linkedin_safety.review_before_send
             raw["linkedin_safety"]["block_identical_note_reuse"] = cfg.linkedin_safety.block_identical_note_reuse
             raw["linkedin_safety"]["max_daily_connections"] = cfg.linkedin_safety.max_daily_connections
@@ -1475,9 +2038,12 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
             raw["outreach_email"]["max_daily_emails"] = cfg.outreach_email.max_daily_emails
             raw["outreach_email"]["max_hourly_emails"] = cfg.outreach_email.max_hourly_emails
             raw["outreach_email"]["min_cooldown_seconds"] = cfg.outreach_email.min_cooldown_seconds
+            raw["outreach_email"]["duplicate_recipient_cooldown_days"] = cfg.outreach_email.duplicate_recipient_cooldown_days
             raw.setdefault("tracking", {})["enable_google_sheets"] = cfg.tracking.enable_google_sheets
             raw["tracking"]["always_write_csv_backup"] = cfg.tracking.always_write_csv_backup
+            raw["tracking"]["worksheet_name"] = cfg.tracking.worksheet_name
             raw.setdefault("discovery", {})["enabled_sources"] = list(cfg.discovery.enabled_sources)
+            raw["discovery"]["max_jobs_per_scan"] = cfg.discovery.max_jobs_per_scan
             raw.setdefault("apply_strategy", {})["cold_email"] = cfg.apply_strategy.cold_email
             raw["apply_strategy"]["cold_email_auto_send"] = cfg.apply_strategy.cold_email_auto_send
             raw["apply_strategy"]["portal_fill"] = cfg.apply_strategy.portal_fill
@@ -1485,16 +2051,30 @@ def update_controls(payload: ControlsUpdateRequest) -> dict[str, Any]:
             raw["apply_strategy"]["linkedin_message"] = cfg.apply_strategy.linkedin_message
             settings_path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
 
-    # Sync process env overrides so load_app_config reads updated modes cleanly
+    filters_path = _active_filters_path(cfg)
+    if filters_dirty and filters_path.exists():
+        f_raw = yaml.safe_load(filters_path.read_text(encoding="utf-8")) or {}
+        if isinstance(f_raw, dict):
+            f_raw["job_type_filter"] = next_job_type
+            f_raw["remote_only"] = next_remote_only
+            f_raw["experience_levels"] = list(active_rules.experience_levels)
+            f_raw["date_posted_max_days"] = int(active_rules.date_posted_max_days)
+            f_raw["exclude_keywords"] = list(active_rules.exclude_keywords)
+            f_raw["include_unlisted_experience"] = bool(active_rules.include_unlisted_experience)
+            f_raw["include_unlisted_salary"] = bool(active_rules.include_unlisted_salary)
+            filters_path.write_text(yaml.safe_dump(f_raw, sort_keys=False), encoding="utf-8")
+
+    # Sync process env overrides only for the default profile
     import os
-    os.environ["STRATA_ROUTING_MODE"] = cfg.llm.strata_routing_mode
-    os.environ["EXECUTION_MODE"] = cfg.automation.execution_mode
-    os.environ["MAX_DAILY_APPLICATIONS"] = str(cfg.automation.max_daily_applications)
+    if cfg.profile_id == "default":
+        os.environ["ROUTING_MODE"] = cfg.llm.routing_mode
+        os.environ["EXECUTION_MODE"] = cfg.automation.execution_mode
+        os.environ["MAX_DAILY_APPLICATIONS"] = str(cfg.automation.max_daily_applications)
     if hasattr(load_app_config, "cache_clear"):
         load_app_config.cache_clear()
     _bump_state_rev()
 
-    return _serialize_controls(cfg)
+    return _serialize_controls(cfg, rules=active_rules)
 
 
 @app.post("/api/actions/apply")
@@ -1508,7 +2088,8 @@ def trigger_portal_apply(payload: ApplyPortalRequest) -> dict[str, Any]:
             detail="Playwright is not installed in this Python environment. Run: pip install -r requirements.txt && playwright install chromium",
         ) from exc
 
-    cmd = [sys.executable, str(ROOT_DIR / "main.py"), "--mode", "apply"]
+    cfg = load_app_config()
+    cmd = [sys.executable, str(ROOT_DIR / "main.py"), "--mode", "apply", "--profile", cfg.profile_id]
     if payload.url.strip():
         cmd.extend(["--url", payload.url.strip()])
     cmd.append("--auto-submit" if payload.auto_submit else "--review")
@@ -1523,31 +2104,64 @@ def trigger_portal_apply(payload: ApplyPortalRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/api/actions/strata/start")
-def trigger_start_strata() -> dict[str, Any]:
-    """Check Strata availability or start the local Strata Qwen4 server if installed."""
+def _is_ollama_process_running() -> bool:
+    global _OLLAMA_SPAWNED_PROC
+    if _OLLAMA_SPAWNED_PROC is not None and _OLLAMA_SPAWNED_PROC.poll() is None:
+        return True
+    if sys.platform.startswith("win"):
+        try:
+            out = subprocess.check_output(
+                ["tasklist", "/FI", "IMAGENAME eq ollama.exe", "/NH"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            if "ollama.exe" in out.lower():
+                return True
+        except Exception:
+            pass
+    return False
+
+
+@app.post("/api/actions/ollama/start")
+def trigger_start_ollama() -> dict[str, Any]:
+    """Check Ollama availability or start `ollama serve` locally."""
+    global _OLLAMA_SPAWNED_PROC
     svc = _build_services()
     cfg = svc["cfg"]
-    llm: StrataLLMClient = svc["llm_client"]
+    llm: OllamaLLMClient = svc["llm_client"]
     if llm._http_endpoint_reachable(cfg.env.local_llm_base_url):
+        models = llm.list_ollama_models(cfg.env.local_llm_base_url)
         return {
             "status": "already_online",
             "base_url": cfg.env.local_llm_base_url,
-            "message": f"Strata is already online at {cfg.env.local_llm_base_url}.",
+            "models": models,
+            "message": f"Ollama is already online at {cfg.env.local_llm_base_url} ({len(models)} models loaded).",
         }
-    from scripts.launch_stack import _resolve_strata_launch_cmd
+    if _is_ollama_process_running():
+        return {
+            "status": "starting",
+            "base_url": cfg.env.local_llm_base_url,
+            "message": "Ollama process is already running and initializing. Wait a moment and refresh status.",
+        }
+    from scripts.launch_stack import _resolve_ollama_launch_cmd
 
-    cmd = _resolve_strata_launch_cmd(cfg.env.strata_port or 8095, cfg.env.strata_profile_path)
+    cmd = _resolve_ollama_launch_cmd()
     if not cmd:
         raise HTTPException(
             status_code=404,
-            detail="Strata binary/profile not found. Install Strata or configure STRATA_PROFILE_PATH.",
+            detail="Ollama binary not found. Install Ollama (https://ollama.com) or configure OLLAMA_BIN_PATH.",
         )
-    subprocess.Popen(cmd, cwd=str(ROOT_DIR), stdin=subprocess.DEVNULL)
+    import os
+
+    port = cfg.env.ollama_port or 11434
+    env = os.environ.copy()
+    env["OLLAMA_HOST"] = f"127.0.0.1:{port}"
+    _OLLAMA_SPAWNED_PROC = subprocess.Popen(cmd, cwd=str(ROOT_DIR), env=env, stdin=subprocess.DEVNULL)
     return {
         "status": "starting",
         "base_url": cfg.env.local_llm_base_url,
-        "message": f"Starting Strata Qwen4 server on port {cfg.env.strata_port or 8095} (takes ~30-60s to load weights).",
+        "message": f"Starting Ollama ({cfg.env.local_llm_model}) on port {port}...",
     }
 
 
@@ -1721,3 +2335,69 @@ async def remote_control_websocket(websocket: WebSocket) -> None:
         stop_watcher.set()
         watcher_task.cancel()
         SOCKET_HUB.disconnect(websocket)
+
+
+class ProfileCreateRequest(BaseModel):
+    name: str
+    clone_from: str | None = None
+    full_name: str = ""
+    email: str = ""
+    activate: bool = True
+
+
+class ProfileSwitchRequest(BaseModel):
+    slug: str
+
+
+@app.get("/api/profiles")
+def list_profiles() -> dict[str, Any]:
+    """List all isolated ApplyForge workspace profiles."""
+    return ProfileManager(root_dir=ROOT_DIR).list_profiles()
+
+
+@app.post("/api/profiles")
+def create_profile(payload: ProfileCreateRequest) -> dict[str, Any]:
+    """Create a completely isolated profile (separate DB, queue, vault, Chrome cookies, controls)."""
+    pm = ProfileManager(root_dir=ROOT_DIR)
+    try:
+        res = pm.create_profile(
+            name=payload.name,
+            clone_from=payload.clone_from,
+            full_name=payload.full_name,
+            email=payload.email,
+            activate=payload.activate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if hasattr(load_app_config, "cache_clear"):
+        load_app_config.cache_clear()
+    _bump_state_rev()
+    return res
+
+
+@app.post("/api/profiles/switch")
+def switch_profile(payload: ProfileSwitchRequest) -> dict[str, Any]:
+    """Switch active profile across GUI, tracker, queues, vault, and controls."""
+    pm = ProfileManager(root_dir=ROOT_DIR)
+    try:
+        res = pm.switch_profile(payload.slug)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if hasattr(load_app_config, "cache_clear"):
+        load_app_config.cache_clear()
+    _bump_state_rev()
+    return res
+
+
+@app.delete("/api/profiles/{slug}")
+def delete_profile(slug: str) -> dict[str, Any]:
+    """Delete a custom profile directory and switch back to default if needed."""
+    pm = ProfileManager(root_dir=ROOT_DIR)
+    try:
+        res = pm.delete_profile(slug)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if hasattr(load_app_config, "cache_clear"):
+        load_app_config.cache_clear()
+    _bump_state_rev()
+    return res

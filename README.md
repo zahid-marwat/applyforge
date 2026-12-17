@@ -4,8 +4,8 @@ Production-grade, modular Python 3.11+ autonomous job-seeking and application pl
 
 ## Key Capabilities
 
-- **Strata Hybrid LLM Architecture (`core/llm_client.py`)**:
-  - **Fast Tier (Local Qwen4 via Strata Engine)**: Routes high-volume JD relevance scoring and keyword extraction to local **Qwen4** running on **Strata** (`http://127.0.0.1:8095/v1` with split GGUF / PLE tables in `models/qwen4/`), falling back seamlessly to Gemini or deterministic heuristics if offline.
+- **Ollama Hybrid LLM Architecture (`core/llm_client.py`)**:
+  - **Fast Tier (Local Qwen4 via Ollama)**: Routes high-volume JD relevance scoring and keyword extraction to local **`qwen4:35b-a3b`** running on **Ollama** (`http://127.0.0.1:11434/v1`), falling back seamlessly to Gemini or deterministic heuristics if offline.
   - **Precision Tier (Cloud Gemini API)**: Routes hallucination-free resume tailoring, fact-check escalation, screening Q&A, and humanized outreach to Gemini (API key stored encrypted in Windows Credential Manager via `ApplyForge.Gemini` or `.env`).
 - **Canonical Fact Guardrail & Opsec (`core/fact_verifier.py`, `core/tailor.py`)**: Diffs every tailored resume against `profile/canonical_resume.yaml`, rejecting invented companies, titles, dates, education, certifications, tools, or altered metrics—and automatically excludes meta job-automation repos (`ApplyForge`) from cold emails and application resumes.
 - **Multi-Source Discovery & Interactive Apply Queue (`core/job_discovery.py`, `ui/templates/dashboard.html`)**:
@@ -15,7 +15,7 @@ Production-grade, modular Python 3.11+ autonomous job-seeking and application pl
     - **Portal Form Filling**: Opens persistent Chrome (`automation/browser_session.py`, `automation/portal_adapters/`) with `review-each` (default pause + screenshot) or opt-in `auto-submit`.
     - **LinkedIn Connection + Note & Direct Message (`automation/linkedin_outreach.py`)**: Enforces rolling weekly/daily/hourly caps, local active hours (`08:00–21:00`), SHA-256 note uniqueness, `200`-char limit trimming, organic profile scrolling/dwell, character-by-character typing pauses, and instant CAPTCHA/checkpoint circuit breakers.
 - **One-Click Windows Stack & Mobile Secure Socket (`run.bat`, `core/remote_access.py`)**:
-  - `run.bat` launches **Strata**, **GUI (`gui.py`)**, and **`main.py`** together inside an OS-level Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so closing the terminal cleanly stops every subprocess tree.
+  - `run.bat` launches **Ollama**, **GUI (`gui.py`)**, and **`main.py`** together inside an OS-level Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so closing the terminal cleanly stops every subprocess tree.
   - Built-in **TLS HTTPS + WSS WebSocket (`/ws/remote`)** with HMAC-signed `HttpOnly` session cookies and `?pair=<token>` mobile pairing links over **Tailscale**, **Home Wi-Fi LAN**, or optional **Tailscale Serve**.
 
 ---
@@ -121,7 +121,7 @@ copy .env.example .env
 ## 2. Launching Everything (`run.bat` / GUI / CLI)
 
 ### One-Click Full Stack (Windows)
-Starts **Strata** (`127.0.0.1:8095`), **ApplyForge Web GUI** (`https://127.0.0.1:8765`), and **`main.py`** together; closing the window (`[X]`, `Ctrl+C`, or `q`) closes all managed processes cleanly:
+Starts **Ollama** (`127.0.0.1:11434`), **ApplyForge Web GUI** (`https://127.0.0.1:8765`), and **`main.py`** together; closing the window (`[X]`, `Ctrl+C`, or `q`) closes all managed processes cleanly:
 
 ```bat
 run.bat
@@ -129,7 +129,7 @@ run.bat
 
 Useful flags:
 ```bat
-run.bat --restart-strata
+run.bat --restart-ollama
 run.bat --main-mode status
 run.bat --no-tls --no-browser
 ```

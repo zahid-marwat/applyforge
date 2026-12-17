@@ -10,16 +10,17 @@ import smtplib
 import socket
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from pydantic import BaseModel, Field
 
 from core.config import AppConfig, load_app_config, resolve_path
-from core.credentials_vault import CredentialsVault
+from core.credentials_vault import CredentialsVault, is_valid_gmail_app_password
 from core.outreach_generator import AI_SLOP_PHRASES
 
 logger = logging.getLogger(__name__)
@@ -90,10 +91,15 @@ class EmailSendLedger:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_table()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_table(self) -> None:
         with self._connect() as conn:
@@ -421,9 +427,79 @@ class GmailSender:
         ledger: EmailSendLedger | None = None,
     ) -> None:
         self.config = config or load_app_config()
-        self.vault = vault or CredentialsVault()
+        self.vault = vault or CredentialsVault(
+            metadata_path=self.config.paths.accounts_metadata,
+            profile_id=self.config.profile_id,
+        )
         self.ledger = ledger or EmailSendLedger(self.config)
         self.guard = DeliverabilityGuard(config=self.config, ledger=self.ledger)
+
+    @contextmanager
+    def _smtp_session(self, sender_email: str, app_password: str) -> Iterator[tuple[Any, int]]:
+        """Open authenticated Gmail SMTP via SSL:465 with STARTTLS:587 fallback."""
+        secret = "".join(app_password.split())
+        if not is_valid_gmail_app_password(secret):
+            logger.warning(
+                "Saved Gmail credential for %s is %d chars (expected 16 ASCII letters). "
+                "Google rejects regular account passwords on SMTP.",
+                sender_email,
+                len(secret),
+            )
+
+        def _auth_error(exc: Exception) -> RuntimeError:
+            hint = (
+                f"The saved secret is {len(secret)} chars instead of a 16-letter Google App Password. "
+                if not is_valid_gmail_app_password(secret)
+                else ""
+            )
+            return RuntimeError(
+                f"Gmail SMTP authentication failed for {sender_email}: {exc}. "
+                f"{hint}Enable 2-Step Verification on Google, create a 16-letter App Password at "
+                "https://myaccount.google.com/apppasswords, and save it in Accounts & Vault."
+            )
+
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as smtp:
+                try:
+                    smtp.login(sender_email, secret)
+                except (smtplib.SMTPAuthenticationError, smtplib.SMTPServerDisconnected) as exc:
+                    raise _auth_error(exc) from exc
+                yield smtp, 465
+                return
+        except RuntimeError:
+            raise
+        except (OSError, smtplib.SMTPException) as ssl_exc:
+            logger.info("SMTP_SSL:465 unavailable (%s); trying STARTTLS:587 fallback.", ssl_exc)
+
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            try:
+                smtp.login(sender_email, secret)
+            except (smtplib.SMTPAuthenticationError, smtplib.SMTPServerDisconnected) as exc:
+                raise _auth_error(exc) from exc
+            yield smtp, 587
+
+    def verify_connection(self) -> dict[str, Any]:
+        """Verify saved Gmail address and 16-letter App Password against live Gmail SMTP."""
+        sender_email = self.vault.get_gmail_address()
+        app_password = self.vault.get_gmail_app_password(sender_email)
+        if not sender_email or not app_password:
+            raise RuntimeError(
+                "Gmail App Password is not configured. Save it in Accounts & Vault first."
+            )
+        format_ok = is_valid_gmail_app_password(app_password)
+        with self._smtp_session(sender_email, app_password) as (smtp, port):
+            if hasattr(smtp, "noop"):
+                smtp.noop()
+        return {
+            "ok": True,
+            "gmail_address": sender_email,
+            "port": port,
+            "app_password_format_ok": format_ok,
+            "message": f"Authenticated cleanly with Gmail SMTP (port {port}) as {sender_email}.",
+        }
 
     def send_email(
         self,
@@ -485,8 +561,7 @@ class GmailSender:
                 )
                 attached_file = p.name
 
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as smtp:
-            smtp.login(sender_email, app_password)
+        with self._smtp_session(sender_email, app_password) as (smtp, _port):
             smtp.send_message(msg)
 
         self.ledger.record_send(

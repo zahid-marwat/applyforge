@@ -15,24 +15,24 @@ paths:
   csv_fallback_path: output/applications.csv
   models_dir: models/qwen4
 llm:
-  strata_routing_mode: hybrid
+  routing_mode: hybrid
   temperature_fast: 0.1
   temperature_precision: 0.2
   max_retries: 3
   timeout_seconds: 90
   fast_tier:
     provider: local_qwen4
-    model: qwen4-35b-a3b
+    model: qwen4:35b-a3b
     fallback_provider: gemini
     fallback_model: gemini-3.5-flash-lite
   precision_tier:
     provider: gemini
     model: gemini-3.8-flash
     fallback_provider: local_qwen4
-    fallback_model: qwen4-35b-a3b
+    fallback_model: qwen4:35b-a3b
 discovery:
   poll_interval_minutes: 60
-  max_jobs_per_scan: 75
+  max_jobs_per_scan: 120
   enabled_sources:
   - greenhouse
   - lever
@@ -44,13 +44,13 @@ discovery:
   - remoteok
   - remotive
   - weworkremotely
-  - indeed
+  - workingnomads
+  - careers_page
   - url_queue
   greenhouse_boards:
   - anthropic
   - stripe
-  lever_companies:
-  - scaleai
+  lever_companies: []
   ashby_boards:
   - openai
   - cohere
@@ -60,9 +60,7 @@ discovery:
   bamboohr_subdomains: []
   workday_tenants: []
   linkedin_search_urls: []
-  indeed_rss_queries:
-  - query: Machine Learning Engineer
-    location: Remote
+  indeed_rss_queries: []
   remoteok_tags:
   - python
   - machine-learning
@@ -72,6 +70,23 @@ discovery:
   - data analyst
   weworkremotely_feeds:
   - https://weworkremotely.com/categories/remote-programming-jobs.rss
+  workingnomads_keywords:
+  - python
+  - ai
+  - ml
+  - data
+  - developer
+  manatal_careers_pages:
+  - taraki-search
+  teamtailor_sites: []
+  recruitee_companies: []
+  pinpoint_companies: []
+  comeet_boards: []
+  rippling_boards: []
+  dover_companies: []
+  jazzhr_companies: []
+  zoho_recruit_urls: []
+  gem_companies: []
 scoring:
   min_llm_fit_score: 7.0
   max_tailor_retries: 3
@@ -118,27 +133,19 @@ linkedin_safety:
   max_profile_dwell_sec: 12.5
   block_identical_note_reuse: true
   review_before_send: true
-
-# -----------------------------------------------------------------------------
-# Apply Action Strategy (Select Channels Per Job / Queue Batch)
-# -----------------------------------------------------------------------------
 apply_strategy:
-  cold_email: true                  # Tailor & prep cold email when recruiter email is found
-  cold_email_auto_send: false       # Set true to auto-send via Gmail under DeliverabilityGuard
-  portal_fill: false                # Auto-fill web portal forms via Chrome Playwright
-  linkedin_connect: false           # Run guarded LinkedIn Connect + Note flow
-  linkedin_message: false           # Run guarded LinkedIn Direct Message flow
-
-# -----------------------------------------------------------------------------
-# Mobile Remote Control (Secure HTTPS + WSS Socket)
-# -----------------------------------------------------------------------------
+  cold_email: true
+  cold_email_auto_send: false
+  portal_fill: false
+  linkedin_connect: false
+  linkedin_message: false
 remote_access:
   enabled: true
-  bind_host: "0.0.0.0"              # 0.0.0.0 exposes LAN & Tailscale; 127.0.0.1 local-only
+  bind_host: 0.0.0.0
   port: 8765
-  use_tls: true                     # Encrypted HTTPS + WSS using auto-generated SAN cert
-  require_token_on_localhost: false # Keep local desktop open; remote links ALWAYS require token
-  cert_file: "data/certs/applyforge.crt"
-  key_file: "data/certs/applyforge.key"
-  auth_state_file: "data/remote_auth.json"
+  use_tls: true
+  require_token_on_localhost: false
+  cert_file: data/certs/applyforge.crt
+  key_file: data/certs/applyforge.key
+  auth_state_file: data/remote_auth.json
   session_ttl_hours: 24

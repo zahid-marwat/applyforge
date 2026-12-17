@@ -1,4 +1,4 @@
-"""Hallucination-free resume tailoring pipeline combining ATSScorer, StrataLLMClient, and FactVerifier."""
+"""Hallucination-free resume tailoring pipeline combining ATSScorer, OllamaLLMClient, and FactVerifier."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from core.ats_scorer import ATSScorer
 from core.config import AppConfig, load_app_config
 from core.fact_verifier import FactVerifier
-from core.llm_client import ModelTier, StrataLLMClient
+from core.llm_client import ModelTier, OllamaLLMClient
 from core.models import (
     ATSReport,
     CanonicalResume,
@@ -28,11 +28,11 @@ class ResumeTailor:
         self,
         *,
         config: AppConfig | None = None,
-        llm_client: StrataLLMClient | None = None,
+        llm_client: OllamaLLMClient | None = None,
         ats_scorer: ATSScorer | None = None,
     ) -> None:
         self.config = config or load_app_config()
-        self.llm_client = llm_client or StrataLLMClient(self.config)
+        self.llm_client = llm_client or OllamaLLMClient(self.config)
         self.ats_scorer = ats_scorer or ATSScorer(self.llm_client)
 
     def tailor_resume(

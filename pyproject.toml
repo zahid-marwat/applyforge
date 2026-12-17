@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-strata-hf = [
+local-hf = [
     "transformers>=4.44.0",
     "torch>=2.3.0",
     "accelerate>=0.30.0",

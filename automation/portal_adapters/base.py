@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 from pydantic import BaseModel
 
 from automation.browser_session import BrowserSessionManager
-from core.llm_client import ModelTier, StrataLLMClient
+from core.llm_client import ModelTier, OllamaLLMClient
 from core.models import CanonicalResume, JobPosting
 
 logger = logging.getLogger(__name__)
@@ -38,10 +38,10 @@ class ScreeningAnswerer:
     def __init__(
         self,
         canonical: CanonicalResume,
-        llm_client: StrataLLMClient | None = None,
+        llm_client: OllamaLLMClient | None = None,
     ) -> None:
         self.canonical = canonical
-        self.llm_client = llm_client or StrataLLMClient()
+        self.llm_client = llm_client or OllamaLLMClient()
 
     def answer_question(self, *, question_text: str, job: JobPosting) -> str:
         q_low = question_text.lower()
@@ -105,7 +105,7 @@ class BasePortalAdapter(ABC):
         *,
         session: BrowserSessionManager,
         canonical: CanonicalResume,
-        llm_client: StrataLLMClient | None = None,
+        llm_client: OllamaLLMClient | None = None,
     ) -> None:
         self.session = session
         self.canonical = canonical

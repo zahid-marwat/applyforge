@@ -32,19 +32,35 @@ class FilterRules(BaseModel):
     keyword_blacklist: list[str] = Field(default_factory=list)
     locations_allowed: list[str] = Field(default_factory=list)
     remote_only: bool = False
+    job_type_filter: str = "all"  # Options: all | remote_only | hybrid | onsite
+    experience_levels: list[str] = Field(default_factory=list)  # fresher|entry|mid|senior|lead|management
+    date_posted_max_days: int = 0  # 0=anytime, 1=24h, 7=week, 30=month
+    exclude_keywords: list[str] = Field(default_factory=list)
+    include_unlisted_experience: bool = True
+    include_unlisted_salary: bool = True
     min_salary_usd: int = 0
     max_years_experience_required: int = 20
+
+    @property
+    def effective_job_type(self) -> str:
+        """Return canonical job type mode ('all', 'remote_only', 'hybrid', or 'onsite')."""
+        raw = (self.job_type_filter or "all").strip().lower()
+        if self.remote_only or raw == "remote_only":
+            return "remote_only"
+        if raw in {"hybrid", "onsite", "all"}:
+            return raw
+        return "all"
 
 
 class TierConfig(BaseModel):
     provider: str = "local_qwen4"
-    model: str = "qwen4-strata"
+    model: str = "qwen4:35b-a3b"
     fallback_provider: str = "gemini"
-    fallback_model: str = "gemini-2.5-flash"
+    fallback_model: str = "gemini-3.5-flash-lite"
 
 
 class LLMSettings(BaseModel):
-    strata_routing_mode: str = "hybrid"
+    routing_mode: str = "hybrid"
     temperature_fast: float = 0.1
     temperature_precision: float = 0.2
     max_retries: int = 3
@@ -53,9 +69,9 @@ class LLMSettings(BaseModel):
     precision_tier: TierConfig = Field(
         default_factory=lambda: TierConfig(
             provider="gemini",
-            model="gemini-2.5-pro",
+            model="gemini-3.8-flash",
             fallback_provider="local_qwen4",
-            fallback_model="qwen4-strata",
+            fallback_model="qwen4:35b-a3b",
         )
     )
 
@@ -76,6 +92,17 @@ class DiscoverySettings(BaseModel):
     remoteok_tags: list[str] = Field(default_factory=list)
     remotive_queries: list[str] = Field(default_factory=list)
     weworkremotely_feeds: list[str] = Field(default_factory=list)
+    workingnomads_keywords: list[str] = Field(default_factory=list)
+    manatal_careers_pages: list[str] = Field(default_factory=list)
+    teamtailor_sites: list[str] = Field(default_factory=list)
+    recruitee_companies: list[str] = Field(default_factory=list)
+    pinpoint_companies: list[str] = Field(default_factory=list)
+    comeet_boards: list[Any] = Field(default_factory=list)
+    rippling_boards: list[str] = Field(default_factory=list)
+    dover_companies: list[str] = Field(default_factory=list)
+    jazzhr_companies: list[str] = Field(default_factory=list)
+    zoho_recruit_urls: list[str] = Field(default_factory=list)
+    gem_companies: list[str] = Field(default_factory=list)
 
 
 class ScoringSettings(BaseModel):
@@ -169,26 +196,25 @@ class PathsSettings(BaseModel):
     screenshots_dir: str = "output/screenshots"
     csv_fallback_path: str = "output/applications.csv"
     models_dir: str = "models/qwen4"
+    accounts_metadata: str = "credentials/accounts.json"
 
 
 class EnvConfig(BaseModel):
     """Runtime environment variables loaded from .env."""
 
-    llm_base_url: str = "http://127.0.0.1:8080/v1"
-    llm_api_key: str = "strata"
-    llm_model: str = "qwen4-35b-a3b"
+    llm_base_url: str = "http://127.0.0.1:11434/v1"
+    llm_api_key: str = "ollama"
+    llm_model: str = "qwen4:35b-a3b"
 
-    strata_routing_mode: str = "hybrid"
-    local_llm_backend: str = "strata"
+    routing_mode: str = "hybrid"
+    local_llm_backend: str = "ollama"
     local_model_path: str = "./models/qwen4"
-    local_llm_base_url: str = "http://127.0.0.1:8080/v1"
-    local_llm_api_key: str = "strata"
-    local_llm_model: str = "qwen4-35b-a3b"
-    strata_bin_path: str = "strata"
-    strata_profile_path: str = ""
-    strata_ple_gguf_path: str = ""
-    strata_port: int = 8080
-    strata_auto_start: bool = False
+    local_llm_base_url: str = "http://127.0.0.1:11434/v1"
+    local_llm_api_key: str = "ollama"
+    local_llm_model: str = "qwen4:35b-a3b"
+    ollama_bin_path: str = "ollama"
+    ollama_port: int = 11434
+    ollama_auto_start: bool = True
 
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -214,6 +240,7 @@ class EnvConfig(BaseModel):
 
 
 class AppConfig(BaseModel):
+    profile_id: str = "default"
     app: dict[str, Any] = Field(default_factory=dict)
     paths: PathsSettings = Field(default_factory=PathsSettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
@@ -238,14 +265,16 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def _read_gemini_key_from_vault() -> str:
-    env_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if env_key and "your-gemini-api-key" not in env_key.lower():
-        return env_key
+def _read_gemini_key_from_vault(profile_id: str = "default") -> str:
+    service = "ApplyForge.Gemini" if profile_id == "default" else f"ApplyForge.{profile_id}.Gemini"
+    if profile_id == "default":
+        env_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if env_key and "your-gemini-api-key" not in env_key.lower():
+            return env_key
     try:
         import keyring
 
-        secret = keyring.get_password("ApplyForge.Gemini", "default")
+        secret = keyring.get_password(service, "default")
         if secret:
             return secret.strip()
     except Exception:
@@ -253,24 +282,22 @@ def _read_gemini_key_from_vault() -> str:
     return ""
 
 
-def _load_env_config() -> EnvConfig:
+def _load_env_config(profile_id: str = "default") -> EnvConfig:
     load_dotenv(ROOT_DIR / ".env", override=False)
     return EnvConfig(
-        llm_base_url=os.getenv("LLM_BASE_URL", "http://127.0.0.1:8080/v1"),
-        llm_api_key=os.getenv("LLM_API_KEY", "strata"),
-        llm_model=os.getenv("LLM_MODEL", "qwen4-35b-a3b"),
-        strata_routing_mode=os.getenv("STRATA_ROUTING_MODE", "hybrid"),
-        local_llm_backend=os.getenv("LOCAL_LLM_BACKEND", "strata"),
+        llm_base_url=os.getenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1"),
+        llm_api_key=os.getenv("LLM_API_KEY", "ollama"),
+        llm_model=os.getenv("LLM_MODEL", "qwen4:35b-a3b"),
+        routing_mode=os.getenv("ROUTING_MODE", "hybrid"),
+        local_llm_backend=os.getenv("LOCAL_LLM_BACKEND", "ollama"),
         local_model_path=os.getenv("LOCAL_MODEL_PATH", "./models/qwen4"),
-        local_llm_base_url=os.getenv("LOCAL_LLM_BASE_URL", "http://127.0.0.1:8080/v1"),
-        local_llm_api_key=os.getenv("LOCAL_LLM_API_KEY", "strata"),
-        local_llm_model=os.getenv("LOCAL_LLM_MODEL", "qwen4-35b-a3b"),
-        strata_bin_path=os.getenv("STRATA_BIN_PATH", "strata"),
-        strata_profile_path=os.getenv("STRATA_PROFILE_PATH", ""),
-        strata_ple_gguf_path=os.getenv("STRATA_PLE_GGUF_PATH", ""),
-        strata_port=int(os.getenv("STRATA_PORT", "8080")),
-        strata_auto_start=os.getenv("STRATA_AUTO_START", "false").lower() in {"1", "true", "yes"},
-        gemini_api_key=_read_gemini_key_from_vault(),
+        local_llm_base_url=os.getenv("LOCAL_LLM_BASE_URL", "http://127.0.0.1:11434/v1"),
+        local_llm_api_key=os.getenv("LOCAL_LLM_API_KEY", "ollama"),
+        local_llm_model=os.getenv("LOCAL_LLM_MODEL", "qwen4:35b-a3b"),
+        ollama_bin_path=os.getenv("OLLAMA_BIN_PATH", "ollama"),
+        ollama_port=int(os.getenv("OLLAMA_PORT", "11434")),
+        ollama_auto_start=os.getenv("OLLAMA_AUTO_START", "true").lower() in {"1", "true", "yes"},
+        gemini_api_key=_read_gemini_key_from_vault(profile_id),
         gemini_base_url=os.getenv(
             "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
         ),
@@ -299,24 +326,51 @@ def _load_env_config() -> EnvConfig:
 
 
 @lru_cache(maxsize=1)
-def load_app_config(settings_path: str | Path | None = None) -> AppConfig:
-    """Load merged application settings from YAML + environment variables."""
-    target = resolve_path(settings_path or "config/settings.yaml")
-    raw = _read_yaml(target)
-    env_cfg = _load_env_config()
-    cfg = AppConfig(**raw, env=env_cfg)
+def load_app_config(
+    settings_path: str | Path | None = None,
+    profile_id: str | None = None,
+) -> AppConfig:
+    """Load merged application settings from active profile's YAML + environment variables."""
+    from core.profiles import ProfileManager
 
-    # Apply explicit .env runtime overrides when provided
-    if os.getenv("STRATA_ROUTING_MODE"):
-        cfg.llm.strata_routing_mode = env_cfg.strata_routing_mode
-    if os.getenv("EXECUTION_MODE"):
-        cfg.automation.execution_mode = env_cfg.execution_mode
-    if os.getenv("MAX_DAILY_APPLICATIONS"):
-        cfg.automation.max_daily_applications = env_cfg.max_daily_applications
-    if os.getenv("MIN_AUTO_SUBMIT_ATS_SCORE"):
-        cfg.automation.auto_submit_min_ats_score = env_cfg.min_auto_submit_ats_score
-    if os.getenv("GOOGLE_SHEET_WORKSHEET"):
-        cfg.tracking.worksheet_name = env_cfg.google_sheet_worksheet
+    pm = ProfileManager()
+    active_id = pm.get_active_profile_id(override=profile_id)
+    prof_paths = pm.get_profile_paths(active_id)
+
+    target = resolve_path(settings_path) if settings_path else prof_paths["settings_config"]
+    raw = _read_yaml(target)
+    env_cfg = _load_env_config(profile_id=active_id)
+    cfg = AppConfig(profile_id=active_id, **raw, env=env_cfg)
+
+    # Guarantee profile isolation on all mutable data, credential, browser, and output paths
+    if settings_path is None:
+        cfg.paths.canonical_resume = str(prof_paths["canonical_resume"])
+        cfg.paths.filters_config = str(prof_paths["filters_config"])
+        cfg.paths.database = str(prof_paths["database"])
+        cfg.paths.url_queue = str(prof_paths["url_queue"])
+        cfg.paths.resumes_output_dir = str(prof_paths["resumes_output_dir"])
+        cfg.paths.outreach_output_dir = str(prof_paths["outreach_output_dir"])
+        cfg.paths.screenshots_dir = str(prof_paths["screenshots_dir"])
+        cfg.paths.csv_fallback_path = str(prof_paths["csv_fallback_path"])
+        cfg.paths.accounts_metadata = str(prof_paths["accounts_metadata"])
+        cfg.env.chrome_user_data_dir = str(prof_paths["chrome_profile"])
+        if active_id != "default":
+            cfg.env.google_service_account_file = str(prof_paths["google_service_account"])
+            cfg.env.google_oauth_client_file = str(prof_paths["google_oauth_client"])
+            cfg.env.google_oauth_token_file = str(prof_paths["google_oauth_token"])
+
+    # Only apply .env runtime overrides for the default profile so custom profiles keep independent toggles
+    if active_id == "default":
+        if os.getenv("ROUTING_MODE"):
+            cfg.llm.routing_mode = env_cfg.routing_mode
+        if os.getenv("EXECUTION_MODE"):
+            cfg.automation.execution_mode = env_cfg.execution_mode
+        if os.getenv("MAX_DAILY_APPLICATIONS"):
+            cfg.automation.max_daily_applications = env_cfg.max_daily_applications
+        if os.getenv("MIN_AUTO_SUBMIT_ATS_SCORE"):
+            cfg.automation.auto_submit_min_ats_score = env_cfg.min_auto_submit_ats_score
+        if os.getenv("GOOGLE_SHEET_WORKSHEET"):
+            cfg.tracking.worksheet_name = env_cfg.google_sheet_worksheet
     return cfg
 
 

@@ -9,22 +9,50 @@
       --bg: #0b1120;
       --surface: #111827;
       --surface-2: #1e293b;
+      --surface-hover: #293548;
       --border: #2d3b52;
+      --switch-track: #334155;
+      --switch-border: #475569;
+      --switch-knob: #f8fafc;
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #3b82f6;
       --accent-hover: #2563eb;
+      --accent-text: #ffffff;
       --ok: #10b981;
+      --ok-soft: rgba(16, 185, 129, 0.16);
+      --ok-border: rgba(16, 185, 129, 0.35);
+      --ok-text: #6ee7b7;
       --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.15);
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --warn-text: #fcd34d;
       --bad: #ef4444;
+      --err-text: #fca5a5;
+      --info-text: #93c5fd;
+      --link-text: #60a5fa;
+      --preview-bg: #ffffff;
+      --focus-ring: #93c5fd;
     }
     * { box-sizing: border-box; }
+    html, body { overflow-x: clip; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.45;
+      line-height: 1.5;
+      caret-color: var(--accent);
+      accent-color: var(--accent);
+    }
+    ::selection { background: rgba(59, 130, 246, 0.35); color: var(--text); }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--switch-border); }
+    :focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
     }
     header {
       background: var(--surface);
@@ -118,17 +146,18 @@
     .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .btn {
       background: var(--accent);
-      color: white;
-      border: none;
+      color: var(--accent-text);
+      border: 1px solid transparent;
       border-radius: 6px;
       padding: 9px 15px;
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
     }
     .btn:hover { background: var(--accent-hover); }
-    .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); }
-    .btn.secondary:hover { background: #293548; }
+    .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn.secondary:hover { background: var(--surface-hover); }
     .btn:disabled { opacity: 0.55; cursor: wait; }
 
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
@@ -136,14 +165,15 @@
       font-size: 11px;
       padding: 3px 8px;
       border-radius: 5px;
-      background: rgba(16, 185, 129, 0.16);
-      color: #6ee7b7;
-      border: 1px solid rgba(16, 185, 129, 0.35);
+      background: var(--ok-soft);
+      color: var(--ok-text);
+      border: 1px solid var(--ok-border);
+      font-variant-numeric: tabular-nums;
     }
     .chip.miss {
-      background: rgba(245, 158, 11, 0.15);
-      color: #fcd34d;
-      border-color: rgba(245, 158, 11, 0.35);
+      background: var(--warn-soft);
+      color: var(--warn-text);
+      border-color: var(--warn-border);
     }
 
     .metrics-bar { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -153,11 +183,12 @@
       border-radius: 8px;
       padding: 10px 14px;
       min-width: 130px;
+      font-variant-numeric: tabular-nums;
     }
     .metric-box .k { font-size: 11px; color: var(--muted); }
     .metric-box .v { font-size: 20px; font-weight: 700; margin-top: 2px; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
     th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
     iframe.preview {
@@ -165,11 +196,11 @@
       height: 540px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      background: white;
+      background: var(--preview-bg);
     }
-    .msg { font-size: 13px; margin-top: 8px; color: #93c5fd; }
-    .err { color: #fca5a5; }
-    a { color: #60a5fa; text-decoration: none; }
+    .msg { font-size: 13px; margin-top: 8px; color: var(--info-text); }
+    .err { color: var(--err-text); }
+    a { color: var(--link-text); text-decoration: none; text-underline-offset: 3px; }
     a:hover { text-decoration: underline; }
 
     /* Modern Toggle Switches */
@@ -193,14 +224,18 @@
       margin: 0;
     }
     .switch input { opacity: 0; width: 0; height: 0; margin: 0; padding: 0; }
+    .switch input:focus-visible + .slider {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
     .slider {
       position: absolute;
       cursor: pointer;
       inset: 0;
-      background: #334155;
+      background: var(--switch-track);
       border-radius: 999px;
-      transition: 0.18s;
-      border: 1px solid #475569;
+      transition: background-color 160ms ease, border-color 160ms ease;
+      border: 1px solid var(--switch-border);
     }
     .slider:before {
       position: absolute;
@@ -209,9 +244,9 @@
       width: 16px;
       left: 2px;
       bottom: 2px;
-      background: #f8fafc;
+      background: var(--switch-knob);
       border-radius: 50%;
-      transition: 0.18s;
+      transition: transform 160ms ease;
     }
     .switch input:checked + .slider { background: var(--accent); border-color: var(--accent); }
     .switch input:checked + .slider:before { transform: translateX(20px); }
@@ -227,6 +262,129 @@
       padding: 7px 10px;
       font-size: 12px;
     }
+    .seg-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 12px;
+    }
+    .seg-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+    }
+    .seg-btn:hover { color: var(--text); border-color: var(--accent); }
+    .seg-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+
+    /* Organized Settings Hub */
+    .settings-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+    .settings-cat-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .cat-pill {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    }
+    .cat-pill:hover { color: var(--text); border-color: var(--accent); }
+    .cat-pill.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .cat-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--info-text);
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      border-radius: 4px;
+      padding: 2px 7px;
+      margin-bottom: 6px;
+    }
+    .sub-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      margin: 14px 0 6px;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(71, 85, 105, 0.55);
+    }
+    .summary-strip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    details.settings-drawer {
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+    }
+    details.settings-drawer > summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--info-text);
+      user-select: none;
+    }
+    details.settings-drawer[open] > summary {
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .settings-card.full { grid-column: 1 / -1; }
+    .settings-card.hidden-cat, .settings-card.hidden-search { display: none; }
+    @media (max-width: 960px) { .settings-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -236,25 +394,28 @@
       <span id="candidateBanner">Loading canonical profile...</span>
     </div>
     <div class="status-pills">
-      <div class="pill"><span class="dot" id="dotStrata"></span><span id="lblStrata">Strata: checking...</span></div>
+      <div class="row" style="gap:6px;">
+        <select id="profileSelect" style="width:auto;margin:0;padding:5px 10px;font-size:12px;" onchange="switchProfile(this.value)"></select>
+        <button class="btn secondary" style="padding:5px 10px;font-size:12px;" onclick="openProfilesManager()">+ Profile</button>
+      </div>
+      <div class="pill"><span class="dot" id="dotOllama"></span><span id="lblOllama">Ollama: checking...</span></div>
       <div class="pill"><span class="dot" id="dotGemini"></span><span id="lblGemini">Gemini: checking...</span></div>
       <div class="pill"><span class="dot" id="dotGmail"></span><span id="lblGmail">Gmail: checking...</span></div>
       <div class="pill"><span class="dot ok"></span><span id="lblCap">Daily Cap: 0/15</span></div>
       <div class="pill"><span class="dot" id="dotSocket"></span><span id="lblSocket">Socket: connecting...</span></div>
       <button class="btn secondary" onclick="openMobileRemoteCard()">Mobile Link</button>
-      <button class="btn secondary" id="btnStrataStart" onclick="startStrata()">Start Strata</button>
+      <button class="btn secondary" id="btnOllamaStart" onclick="startOllama()">Start Ollama</button>
       <button class="btn secondary" id="btnChrome" onclick="bootstrapChrome()">Open Chrome Profile</button>
     </div>
   </header>
   <div id="globalBanner" class="msg" style="max-width:1280px;margin:0 auto;padding:6px 24px 0;display:none;"></div>
 
   <nav class="tabs">
-    <button class="tab-btn active" onclick="switchTab('tailor', this)">Tailor &amp; Outreach</button>
-    <button class="tab-btn" onclick="switchTab('scan', this)">Scan &amp; URL Queue</button>
-    <button class="tab-btn" onclick="switchTab('controls', this)">Function Toggles</button>
-    <button class="tab-btn" onclick="switchTab('tracker', this)">Applications Tracker</button>
-    <button class="tab-btn" onclick="switchTab('accounts', this)">Accounts &amp; Vault</button>
-    <button class="tab-btn" onclick="switchTab('config', this)">Profile &amp; Config</button>
+    <button class="tab-btn active" data-tab="tailor" onclick="switchTab('tailor', this)">Tailor &amp; Outreach</button>
+    <button class="tab-btn" data-tab="scan" onclick="switchTab('scan', this)">Scan &amp; URL Queue</button>
+    <button class="tab-btn" data-tab="tracker" onclick="switchTab('tracker', this)">Applications Tracker</button>
+    <button class="tab-btn" data-tab="controls" onclick="switchTab('controls', this)">Settings &amp; Toggles</button>
+    <button class="tab-btn" data-tab="accounts" onclick="switchTab('accounts', this)">Accounts &amp; Vault</button>
   </nav>
 
   <main>
@@ -282,7 +443,7 @@
 
           <div class="toggle-row" style="padding:4px 0;">
             <div class="toggle-meta">
-              <strong>LLM Tailoring (Strata / Gemini)</strong>
+              <strong>LLM Tailoring (Ollama Qwen4 / Gemini)</strong>
               <span>Uncheck for instant deterministic keyword mode</span>
             </div>
             <label class="switch">
@@ -345,6 +506,11 @@
               <span class="slider"></span>
             </label>
           </div>
+          <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+            <label style="margin:0;">Tailored Mail Delivery Mode</label>
+            <button type="button" class="btn secondary" style="padding:3px 9px;font-size:11px;" onclick="openSettingsCategory('cat-email')">Email Settings &rarr;</button>
+          </div>
+          <div id="tailorEmailDeliveryToggle" class="seg-group" style="margin-bottom:10px;"></div>
           <div id="emailQuotaBar" style="font-size:11px;color:var(--muted);margin-bottom:8px;">
             Deliverability guard: checking quota...
           </div>
@@ -352,7 +518,7 @@
             <button class="btn secondary" id="btnCraftEmail" onclick="craftEmail()">Redraft Human Email</button>
             <button class="btn secondary" onclick="checkDeliverability()">Check Spam Risk</button>
             <button class="btn secondary" onclick="copyText('outreachBody', this)">Copy Email</button>
-            <button class="btn" id="btnSendEmail" onclick="sendColdEmail()">Send Cold Email</button>
+            <button class="btn" id="btnSendEmail" onclick="sendColdEmail()">Proceed &amp; Send Mail</button>
           </div>
           <div id="emailSendMsg" class="msg" style="margin-bottom:10px;"></div>
 
@@ -410,15 +576,76 @@
           <div class="toggle-row" style="margin-bottom:10px;">
             <div class="toggle-meta">
               <strong>Stage 2 LLM Fit Scoring (1–10)</strong>
-              <span>Score filtered jobs with Strata/Gemini after rule screening</span>
+              <span>Score filtered jobs with Ollama Qwen4 / Gemini after rule screening</span>
             </div>
             <label class="switch">
               <input type="checkbox" id="scanUseLlm" />
               <span class="slider"></span>
             </label>
           </div>
-          <label>Quick Toggle Active Sources</label>
-          <div id="scanSourceToggles" class="source-grid" style="margin-bottom:12px;"></div>
+          <div class="summary-strip">
+            <span id="scanActiveFiltersSummary">Loading active filters &amp; sources...</span>
+            <button type="button" class="btn secondary" style="padding:5px 10px;font-size:11px;" onclick="openSettingsCategory('cat-discovery')">Configure in Settings &rarr;</button>
+          </div>
+          <details id="scanQuickFilterDrawer" class="settings-drawer">
+            <summary>Quick Override Filters &amp; Sources (synced with Settings &rarr; Discovery)</summary>
+            <div class="toggle-row" style="margin-bottom:6px;">
+              <div class="toggle-meta">
+                <strong>Remote Only Jobs</strong>
+                <span>ON = Keep only Remote roles &bull; OFF = Include all job types</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="scanRemoteOnlyToggle" onchange="pushControl({remote_only: this.checked})" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <label>Job Type Filter (Work Mode)</label>
+            <div id="scanJobTypeToggle" class="seg-group"></div>
+            <div class="grid-2" style="margin-bottom:6px;">
+              <div>
+                <label>Date Posted Window</label>
+                <select id="scanDatePosted" onchange="pushControl({date_posted_max_days: Number(this.value || 0)})" style="margin-bottom:6px;">
+                  <option value="0">Anytime</option>
+                  <option value="1">Past 24 hours</option>
+                  <option value="7">Past week (7d)</option>
+                  <option value="30">Past month (30d)</option>
+                </select>
+              </div>
+              <div>
+                <label>Exclude Keywords (comma-separated)</label>
+                <div class="row" style="gap:6px;">
+                  <input id="scanExcludeKw" placeholder="e.g. PHP, Wordpress, Clearance" style="margin-bottom:6px;flex:1;" />
+                  <button class="btn secondary" type="button" style="padding:7px 11px;font-size:12px;" onclick="saveExcludeKeywords('scanExcludeKw')">Save</button>
+                </div>
+              </div>
+            </div>
+            <label>Experience Level Filter (empty = all levels)</label>
+            <div id="scanExpLevels" class="seg-group"></div>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <div class="toggle-row" style="padding:4px 0;border-bottom:none;">
+                <div class="toggle-meta">
+                  <strong>Include Unlisted YoE</strong>
+                  <span>Allow JDs without years stated</span>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="scanIncludeUnlistedExp" onchange="pushControl({include_unlisted_experience: this.checked})" checked />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="toggle-row" style="padding:4px 0;border-bottom:none;">
+                <div class="toggle-meta">
+                  <strong>Include Unlisted Salary</strong>
+                  <span>Allow JDs without salary posted</span>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="scanIncludeUnlistedSalary" onchange="pushControl({include_unlisted_salary: this.checked})" checked />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+            <label>Quick Toggle Active Sources</label>
+            <div id="scanSourceToggles" class="source-grid"></div>
+          </details>
           <button class="btn" id="btnScan" onclick="runScan()">Run Discovery Scan Now</button>
           <div id="scanMsg" class="msg"></div>
           <div id="scanResults" style="margin-top:10px;font-size:12px;color:var(--muted);"></div>
@@ -456,10 +683,13 @@
           <label>Queued Jobs — Toggle Keep / Skip or Remove</label>
           <div id="queueList" style="margin-bottom:12px;font-size:12px;color:var(--muted);">Loading queue...</div>
 
-          <label>Select Apply Channels for Kept Jobs</label>
+          <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+            <label style="margin:0;">Apply Channels for Kept Jobs</label>
+            <button type="button" class="btn secondary" style="padding:3px 9px;font-size:11px;" onclick="openSettingsCategory('cat-apply')">Channel Defaults &rarr;</button>
+          </div>
           <div class="toggle-row" style="padding:6px 0;">
             <div class="toggle-meta">
-              <strong>Use Strata/Gemini LLM for Batch Tailoring</strong>
+              <strong>Use Ollama Qwen4 / Gemini LLM for Batch Tailoring</strong>
               <span>Generate personalized resume PDF, cold email &amp; LinkedIn note per kept job</span>
             </div>
             <label class="switch">
@@ -477,15 +707,9 @@
               <span class="slider"></span>
             </label>
           </div>
-          <div class="toggle-row" style="padding:6px 0;">
-            <div class="toggle-meta">
-              <strong>Auto-Send Cold Emails Automatically via Gmail</strong>
-              <span>OFF = ready-to-review preview &bull; ON = send under anti-spam &amp; rate-limit guards</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="queueColdEmailAutoSend" onchange="pushControl({apply_cold_email_auto_send: this.checked})" />
-              <span class="slider"></span>
-            </label>
+          <div style="padding:6px 0 2px;">
+            <label style="margin-bottom:4px;">Tailored Mail Delivery</label>
+            <div id="queueEmailDeliveryToggle" class="seg-group" style="margin:0 0 6px;"></div>
           </div>
           <div class="toggle-row" style="padding:6px 0;">
             <div class="toggle-meta">
@@ -522,6 +746,36 @@
           <div id="queueApplyMsg" class="msg"></div>
           <div id="queueApplyResults" style="margin-top:12px;"></div>
         </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0;">Scanned Jobs Review List</h2>
+            <span id="scannedCountsBar" style="font-size:12px;color:var(--muted);">Loading scanned jobs...</span>
+          </div>
+          <div class="row">
+            <select id="scannedFilterSelect" style="width:auto;margin:0;" onchange="loadScannedJobs()">
+              <option value="all">All Scanned</option>
+              <option value="pending">Pending Review</option>
+              <option value="accepted">Accepted (Passed Filter)</option>
+              <option value="filtered_out">Filtered Out</option>
+              <option value="queued">Sent to Queue</option>
+              <option value="skipped">Skipped</option>
+              <option value="likely_closed">Likely Closed / Stale</option>
+            </select>
+            <select id="scannedSortSelect" style="width:auto;margin:0;" onchange="renderScannedJobs()">
+              <option value="recent">Sort: Newest Scanned</option>
+              <option value="match_desc">Sort: Match % (High to Low)</option>
+            </select>
+            <input id="scannedSearchInput" placeholder="Search company, role, location..." style="width:200px;margin:0;" oninput="renderScannedJobs()" />
+            <button class="btn" onclick="bulkScannedJobs('queue_all_accepted')">+ Queue All Accepted</button>
+            <button class="btn secondary" onclick="bulkScannedJobs('sync_tracker')">Sync from DB</button>
+            <button class="btn secondary" onclick="bulkScannedJobs('clear_filtered')">Clear Skipped/Filtered</button>
+            <button class="btn secondary" onclick="loadScannedJobs()">Refresh</button>
+          </div>
+        </div>
+        <div id="scannedReviewList" style="font-size:12px;color:var(--muted);">No scanned jobs yet. Run a Discovery Scan above to populate this review list.</div>
       </div>
     </section>
 
@@ -565,6 +819,40 @@
 
     <!-- TAB 4: ACCOUNTS & CREDENTIAL VAULT -->
     <section id="tab-accounts" class="panel">
+      <div class="card" id="profilesManagerCard" style="margin-bottom:16px;">
+        <h2>Isolated Workspaces &amp; Profiles</h2>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">
+          Every profile maintains completely separate <strong>resumes, filter rules, settings/toggles, SQLite tracker, Apply Queue, Chrome session/cookies, Gmail App Password, and Gemini API key</strong>.
+        </p>
+        <div id="profilesListBox" style="margin-bottom:12px;"></div>
+        <div class="grid-2">
+          <div>
+            <label>New Profile Name (e.g. Cybersecurity, Alex, FullStack)</label>
+            <input id="newProfName" placeholder="e.g. Cybersecurity" />
+          </div>
+          <div>
+            <label>Candidate Full Name (optional)</label>
+            <input id="newProfFullName" placeholder="Full Name for CV & Emails" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label>Candidate Email (optional)</label>
+            <input id="newProfEmail" type="email" placeholder="candidate@example.com" />
+          </div>
+          <div style="display:flex;align-items:center;padding-top:16px;">
+            <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;">
+              <input type="checkbox" id="newProfClone" style="width:auto;margin:0;" />
+              Clone canonical resume from active profile
+            </label>
+          </div>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <button class="btn" onclick="createNewProfile()">Create Isolated Profile</button>
+        </div>
+        <div id="profileActionMsg" class="msg"></div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
           <h2>LinkedIn & Job Portals (Zero Passwords on Disk)</h2>
@@ -586,6 +874,7 @@
           <input id="vaultGmailSecret" type="password" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
           <div class="row">
             <button class="btn" onclick="saveGmailVault()">Save to Windows Credential Manager</button>
+            <button class="btn secondary" id="btnTestGmail" onclick="testGmailVault()">Test Gmail Connection</button>
             <button class="btn secondary" onclick="clearGmailVault()">Remove Stored Secret</button>
           </div>
           <div id="vaultMsg" class="msg"></div>
@@ -624,34 +913,41 @@
       </div>
     </section>
 
-    <!-- TAB 5: CONFIG EDITOR -->
-    <section id="tab-config" class="panel">
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
-          <div class="row">
-            <select id="configSelector" style="width:auto;margin:0;" onchange="loadConfigFile()">
-              <option value="canonical_resume">profile/canonical_resume.yaml</option>
-              <option value="filters">config/filters.yaml</option>
-              <option value="settings">config/settings.yaml</option>
-            </select>
-            <button class="btn secondary" onclick="loadConfigFile()">Reload</button>
-          </div>
-          <button class="btn" onclick="saveConfigFile()">Validate &amp; Save YAML</button>
-        </div>
-        <textarea id="configEditor" class="code-editor"></textarea>
-        <div id="configMsg" class="msg"></div>
-      </div>
-    </section>
-
-    <!-- TAB 6: FUNCTION TOGGLES & SAFEGUARDS -->
+    <!-- TAB 4: ORGANIZED SETTINGS & FUNCTION TOGGLES HUB -->
     <section id="tab-controls" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>AI, Strata &amp; Fact Guardrail</h2>
-          <label>Strata LLM Routing Mode</label>
-          <select id="ctrlRoutingMode" onchange="pushControl({strata_routing_mode: this.value})">
+      <div class="settings-toolbar">
+        <div>
+          <h2 style="margin:0;">Settings &amp; Function Toggles</h2>
+          <span style="font-size:12px;color:var(--muted);">Categorized settings persisted per active profile to <code>settings.yaml</code> &amp; <code>filters.yaml</code>.</span>
+        </div>
+        <div class="row">
+          <input id="settingsSearchInput" placeholder="Search settings (e.g. cooldown, ollama, remote, sheets)..." style="width:270px;margin:0;" oninput="filterSettingsSearch()" />
+          <button class="btn secondary" onclick="loadControls()">Reload</button>
+          <button class="btn" onclick="saveThresholdControls()">Save Numeric Settings</button>
+        </div>
+      </div>
+
+      <div class="settings-cat-bar" id="settingsCatBar">
+        <button type="button" class="cat-pill active" data-cat="all" onclick="filterSettingsCategory('all', this)">All Categories</button>
+        <button type="button" class="cat-pill" data-cat="cat-ai" onclick="filterSettingsCategory('cat-ai', this)">1. AI &amp; Scoring</button>
+        <button type="button" class="cat-pill" data-cat="cat-discovery" onclick="filterSettingsCategory('cat-discovery', this)">2. Discovery &amp; Filters</button>
+        <button type="button" class="cat-pill" data-cat="cat-apply" onclick="filterSettingsCategory('cat-apply', this)">3. Apply &amp; Browser</button>
+        <button type="button" class="cat-pill" data-cat="cat-email" onclick="filterSettingsCategory('cat-email', this)">4. Email Outreach</button>
+        <button type="button" class="cat-pill" data-cat="cat-linkedin" onclick="filterSettingsCategory('cat-linkedin', this)">5. LinkedIn Anti-Bot</button>
+        <button type="button" class="cat-pill" data-cat="cat-tracking" onclick="filterSettingsCategory('cat-tracking', this)">6. Tracking &amp; Storage</button>
+        <button type="button" class="cat-pill" data-cat="cat-yaml" onclick="filterSettingsCategory('cat-yaml', this)">7. YAML &amp; Resume</button>
+      </div>
+      <div id="controlsMsg" class="msg" style="margin:0 0 12px;"></div>
+
+      <div class="settings-grid">
+        <!-- CATEGORY 1: AI & SCORING -->
+        <div class="card settings-card" data-settings-cat="cat-ai" data-search="ai ollama qwen4 gemini routing mode strict fact verification fit score ats retries">
+          <span class="cat-badge">1. AI &amp; Scoring</span>
+          <h2>LLM Routing &amp; ATS Guardrail</h2>
+          <label>Ollama / Cloud LLM Routing Mode</label>
+          <select id="ctrlRoutingMode" onchange="pushControl({routing_mode: this.value})">
             <option value="hybrid">Hybrid (Local Qwen4 Fast + Gemini Precision)</option>
-            <option value="local_only">Local Only (Qwen4 via Strata 100% Offline)</option>
+            <option value="local_only">Local Only (Qwen4 via Ollama 100% Offline)</option>
             <option value="cloud_only">Cloud Only (Gemini API)</option>
             <option value="auto_escalate">Auto Escalate (Local First, Gemini Fallback)</option>
           </select>
@@ -665,13 +961,193 @@
               <span class="slider"></span>
             </label>
           </div>
-          <div class="row" style="margin-top:12px;">
-            <button class="btn secondary" onclick="startStrata()">Start / Probe Local Strata</button>
+          <div class="sub-group-title">Scoring &amp; Tailoring Thresholds</div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label>Min LLM Fit Score (1–10)</label>
+              <input id="ctrlMinFitScore" type="number" min="1" max="10" step="0.5" />
+            </div>
+            <div>
+              <label>Target ATS Score %</label>
+              <input id="ctrlTargetAts" type="number" min="0" max="100" step="1" />
+            </div>
+          </div>
+          <label>Max Tailor Fact-Check Retries</label>
+          <input id="ctrlMaxTailorRetries" type="number" min="1" max="10" />
+          <div class="row">
+            <button class="btn secondary" onclick="startOllama()">Start / Probe Local Ollama</button>
+            <button class="btn secondary" onclick="saveThresholdControls()">Save Scoring Settings</button>
           </div>
         </div>
 
-        <div class="card">
-          <h2>Portal Automation &amp; Browser Safety</h2>
+        <!-- CATEGORY 6: TRACKING & STORAGE (paired neatly alongside AI on All view, clean separation from Email!) -->
+        <div class="card settings-card" data-settings-cat="cat-tracking" data-search="tracking storage google sheets csv backup worksheet database telemetry">
+          <span class="cat-badge">6. Tracking &amp; Storage</span>
+          <h2>Google Sheets &amp; CSV Telemetry</h2>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Google Sheets Live Sync</strong>
+              <span>Sync application rows to Google Sheets when credentials exist</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlSheetsSync" onchange="pushControl({enable_google_sheets: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Always Write CSV Backup</strong>
+              <span>Keep <code>output/applications.csv</code> mirrored alongside SQLite</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlCsvBackup" onchange="pushControl({always_write_csv_backup: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="sub-group-title">Sheet Options</div>
+          <label>Google Sheet Worksheet Tab Name</label>
+          <input id="ctrlWorksheetName" placeholder="Applications" />
+          <div class="row">
+            <button class="btn secondary" onclick="saveThresholdControls()">Save Tracking Settings</button>
+            <button class="btn secondary" onclick="document.querySelector('[data-tab=tracker]').click()">Open Tracker &rarr;</button>
+          </div>
+        </div>
+
+        <!-- CATEGORY 2: JOB DISCOVERY & SEARCH FILTERS -->
+        <div class="card settings-card full" data-settings-cat="cat-discovery" data-search="discovery scan filters remote job type experience date posted exclude keywords unlisted salary platform sources greenhouse lever ashby linkedin">
+          <div class="row" style="justify-content:space-between;align-items:flex-start;">
+            <div>
+              <span class="cat-badge">2. Discovery &amp; Filters</span>
+              <h2 style="margin:0;">Job Search Filters &amp; Recruiting Platforms</h2>
+            </div>
+            <div class="row">
+              <button class="btn secondary" type="button" onclick="setSourcePreset('core')">Select Core Sources</button>
+              <button class="btn secondary" type="button" onclick="setSourcePreset('all')">Enable All</button>
+              <button class="btn secondary" type="button" onclick="setSourcePreset('none')">Clear Sources</button>
+            </div>
+          </div>
+
+          <div class="sub-group-title">Work Mode &amp; Role Filtering (writes to active profile's <code>filters.yaml</code>)</div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Remote Only Jobs</strong>
+              <span>Quick toggle between Remote Only vs. All job work modes</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlRemoteOnly" onchange="pushControl({remote_only: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <label style="margin-top:8px;">Job Type Filter (Work Mode)</label>
+          <div id="ctrlJobTypeToggle" class="seg-group"></div>
+          <label>Experience Level Filter (empty = all levels)</label>
+          <div id="ctrlExpLevels" class="seg-group"></div>
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label>Date Posted Window</label>
+              <select id="ctrlDatePosted" onchange="pushControl({date_posted_max_days: Number(this.value || 0)})">
+                <option value="0">Anytime</option>
+                <option value="1">Past 24 hours</option>
+                <option value="7">Past week (7d)</option>
+                <option value="30">Past month (30d)</option>
+              </select>
+            </div>
+            <div>
+              <label>Max Jobs Per Discovery Scan</label>
+              <input id="ctrlMaxJobsPerScan" type="number" min="5" max="1000" />
+            </div>
+          </div>
+          <label>Exclude Keywords (comma-separated)</label>
+          <div class="row" style="gap:8px;margin-bottom:8px;">
+            <input id="ctrlExcludeKw" placeholder="e.g. PHP, WordPress, Clearance" style="flex:1;margin:0;" />
+            <button class="btn secondary" type="button" onclick="saveExcludeKeywords('ctrlExcludeKw')">Save Exclusions</button>
+          </div>
+          <div class="grid-2" style="margin-bottom:10px;">
+            <div class="toggle-row">
+              <div class="toggle-meta">
+                <strong>Include Unlisted Experience</strong>
+                <span>Keep jobs that do not specify years of experience</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="ctrlIncludeUnlistedExp" onchange="pushControl({include_unlisted_experience: this.checked})" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-meta">
+                <strong>Include Unlisted Salary</strong>
+                <span>Keep jobs without a listed USD compensation</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="ctrlIncludeUnlistedSalary" onchange="pushControl({include_unlisted_salary: this.checked})" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="sub-group-title">Enabled Job Sources &amp; ATS Integrations</div>
+          <div id="controlsSourceGrid"></div>
+        </div>
+
+        <!-- CATEGORY 3: APPLY CHANNELS & PORTAL BROWSER -->
+        <div class="card settings-card" data-settings-cat="cat-apply" data-search="apply strategy channels cold email auto send portal fill chrome playwright stealth screenshot daily cap">
+          <span class="cat-badge">3. Apply &amp; Browser</span>
+          <h2>Default Apply Channels (<code>apply_strategy</code>)</h2>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Cold Email Apply (When Recruiter Email Found)</strong>
+              <span>Auto-detect recruiter email in JD and prepare cold outreach</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlStratColdEmail" onchange="pushControl({apply_cold_email: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Auto-Send Cold Emails Automatically via Gmail</strong>
+              <span>OFF = Wait for user click &bull; ON = Send immediately after tailoring</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlStratEmailAutoSend" onchange="pushControl({apply_cold_email_auto_send: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Portal Form Filling (Chrome Playwright)</strong>
+              <span>Launch form auto-fill alongside tailored resume generation</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlStratPortalFill" onchange="pushControl({apply_portal_fill: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>LinkedIn Connection + Note</strong>
+              <span>Send or review guarded Connect invite for recruiter profiles</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlStratLiConnect" onchange="pushControl({apply_linkedin_connect: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>LinkedIn Direct Message</strong>
+              <span>Send or review direct LinkedIn DM on connected profiles</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlStratLiMessage" onchange="pushControl({apply_linkedin_message: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card settings-card" data-settings-cat="cat-apply" data-search="portal browser chrome playwright auto submit stealth screenshot max daily applications ats threshold">
+          <span class="cat-badge">3. Apply &amp; Browser</span>
+          <h2>Portal Automation &amp; Chrome Safety</h2>
           <div class="toggle-row">
             <div class="toggle-meta">
               <strong>Auto-Submit Whitelisted Portals</strong>
@@ -702,7 +1178,8 @@
               <span class="slider"></span>
             </label>
           </div>
-          <div class="grid-2" style="margin-top:10px;">
+          <div class="sub-group-title">Application Rate Limits</div>
+          <div class="grid-2" style="gap:10px;">
             <div>
               <label>Max Daily Applications</label>
               <input id="ctrlMaxDailyApps" type="number" min="1" max="100" />
@@ -718,60 +1195,14 @@
           </div>
         </div>
 
-        <div class="card">
-          <h2>LinkedIn Anti-Bot Toggles</h2>
-          <div class="toggle-row">
-            <div class="toggle-meta">
-              <strong>Enforce Human Active Hours (08:00–21:00)</strong>
-              <span>Block off-hour automated LinkedIn invites to prevent bot pattern detection</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ctrlLiActiveHours" onchange="pushControl({linkedin_enforce_active_hours: this.checked})" />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="toggle-row">
-            <div class="toggle-meta">
-              <strong>Review Before Send</strong>
-              <span>Pause with note typed in Chrome dialog instead of clicking Send automatically</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ctrlLiReview" onchange="pushControl({linkedin_review_before_send: this.checked})" />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="toggle-row">
-            <div class="toggle-meta">
-              <strong>Block Identical Note Reuse (SHA-256)</strong>
-              <span>Prevent sending copy-pasted connection messages across different profiles</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ctrlLiUnique" onchange="pushControl({linkedin_block_identical_note_reuse: this.checked})" />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="grid-2" style="margin-top:10px;">
-            <div>
-              <label>Daily / Weekly / Hourly Caps</label>
-              <div class="row">
-                <input id="ctrlLiDaily" type="number" min="1" style="width:72px;" title="Daily" />
-                <input id="ctrlLiWeekly" type="number" min="1" style="width:72px;" title="Weekly" />
-                <input id="ctrlLiHourly" type="number" min="1" style="width:72px;" title="Hourly" />
-              </div>
-            </div>
-            <div>
-              <label>Cooldown Between Invites (sec)</label>
-              <input id="ctrlLiCooldown" type="number" min="0" />
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Email Anti-Spam &amp; Tracking Toggles</h2>
+        <!-- CATEGORY 4: EMAIL OUTREACH & ANTI-SPAM -->
+        <div class="card settings-card" data-settings-cat="cat-email" data-search="email outreach gmail anti spam mx record domain reuse daily hourly cooldown duplicate">
+          <span class="cat-badge">4. Email Outreach</span>
+          <h2>Email Anti-Spam &amp; Rate Guards</h2>
           <div class="toggle-row">
             <div class="toggle-meta">
               <strong>Verify Recipient Domain MX Record</strong>
-              <span>Skip bad domains before SMTP send to protect Gmail sender reputation</span>
+              <span>Skip invalid domains before SMTP send to protect Gmail reputation</span>
             </div>
             <label class="switch">
               <input type="checkbox" id="ctrlEmailMx" onchange="pushControl({email_verify_recipient_domain: this.checked})" />
@@ -788,106 +1219,112 @@
               <span class="slider"></span>
             </label>
           </div>
-          <div class="toggle-row">
-            <div class="toggle-meta">
-              <strong>Google Sheets Live Sync</strong>
-              <span>Sync application rows to Google Sheets (fallback CSV always stays active)</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ctrlSheetsSync" onchange="pushControl({enable_google_sheets: this.checked})" />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="toggle-row">
-            <div class="toggle-meta">
-              <strong>Always Write CSV Backup</strong>
-              <span>Keep output/applications.csv mirrored alongside SQLite</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ctrlCsvBackup" onchange="pushControl({always_write_csv_backup: this.checked})" />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="grid-2" style="margin-top:10px;">
+          <div class="sub-group-title">SMTP Throttling &amp; Cooldowns</div>
+          <div class="grid-2" style="gap:10px;">
             <div>
-              <label>Email Daily / Hourly Caps</label>
+              <label>Max Daily Emails</label>
+              <input id="ctrlEmailDaily" type="number" min="1" />
+            </div>
+            <div>
+              <label>Max Hourly Emails</label>
+              <input id="ctrlEmailHourly" type="number" min="1" />
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label>Min Cooldown Between Sends (sec)</label>
+              <input id="ctrlEmailCooldown" type="number" min="0" />
+            </div>
+            <div>
+              <label>Recipient Follow-Up Cooldown (days)</label>
+              <input id="ctrlEmailDupDays" type="number" min="0" />
+            </div>
+          </div>
+          <button class="btn secondary" onclick="saveThresholdControls()">Save Email Caps</button>
+        </div>
+
+        <!-- CATEGORY 5: LINKEDIN ANTI-BOT SAFETY -->
+        <div class="card settings-card" data-settings-cat="cat-linkedin" data-search="linkedin anti bot active hours review before send sha256 note reuse daily weekly hourly cap cooldown">
+          <span class="cat-badge">5. LinkedIn Anti-Bot</span>
+          <h2>LinkedIn Anti-Bot Guards &amp; Quotas</h2>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Enforce Human Active Hours</strong>
+              <span>Block off-hour automated LinkedIn invites to prevent bot detection</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlLiActiveHours" onchange="pushControl({linkedin_enforce_active_hours: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="grid-2" style="gap:10px;margin-top:6px;">
+            <div>
+              <label>Active Window Start Hour (0–23)</label>
+              <input id="ctrlLiHourStart" type="number" min="0" max="23" />
+            </div>
+            <div>
+              <label>Active Window End Hour (0–23)</label>
+              <input id="ctrlLiHourEnd" type="number" min="0" max="23" />
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Review Before Send</strong>
+              <span>Pause with note typed in Chrome dialog instead of clicking Send automatically</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlLiReview" onchange="pushControl({linkedin_review_before_send: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle-meta">
+              <strong>Block Identical Note Reuse (SHA-256)</strong>
+              <span>Prevent copy-pasted connection messages across different profiles</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="ctrlLiUnique" onchange="pushControl({linkedin_block_identical_note_reuse: this.checked})" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="sub-group-title">Connection Caps &amp; Cooldown</div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label>Daily / Weekly / Hourly Caps</label>
               <div class="row">
-                <input id="ctrlEmailDaily" type="number" min="1" style="width:90px;" />
-                <input id="ctrlEmailHourly" type="number" min="1" style="width:90px;" />
+                <input id="ctrlLiDaily" type="number" min="1" style="width:72px;" title="Daily" />
+                <input id="ctrlLiWeekly" type="number" min="1" style="width:72px;" title="Weekly" />
+                <input id="ctrlLiHourly" type="number" min="1" style="width:72px;" title="Hourly" />
               </div>
             </div>
             <div>
-              <label>Email Cooldown (sec)</label>
-              <input id="ctrlEmailCooldown" type="number" min="0" />
+              <label>Cooldown Between Invites (sec)</label>
+              <input id="ctrlLiCooldown" type="number" min="0" />
             </div>
           </div>
+          <button class="btn secondary" onclick="saveThresholdControls()">Save LinkedIn Caps</button>
         </div>
-      </div>
 
-      <div class="card" style="margin-top:16px;">
-        <h2>Default Apply Channel Strategy (<code>apply_strategy</code>)</h2>
-        <div class="toggle-row">
-          <div class="toggle-meta">
-            <strong>Cold Email Apply (When Recruiter Email Found)</strong>
-            <span>Auto-detect recruiter email in JD and prepare cold outreach</span>
+        <!-- CATEGORY 7: RAW YAML & CANONICAL RESUME EDITOR -->
+        <div class="card settings-card full" data-settings-cat="cat-yaml" data-search="yaml config canonical resume filters settings raw edit validate">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <div>
+              <span class="cat-badge">7. YAML &amp; Resume Config</span>
+              <h2 style="margin:0;">Raw YAML Editor (Active Profile)</h2>
+            </div>
+            <div class="row">
+              <select id="configSelector" style="width:auto;margin:0;" onchange="loadConfigFile()">
+                <option value="canonical_resume">profile/canonical_resume.yaml</option>
+                <option value="filters">config/filters.yaml</option>
+                <option value="settings">config/settings.yaml</option>
+              </select>
+              <button class="btn secondary" onclick="loadConfigFile()">Reload</button>
+              <button class="btn" onclick="saveConfigFile()">Validate &amp; Save YAML</button>
+            </div>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="ctrlStratColdEmail" onchange="pushControl({apply_cold_email: this.checked})" />
-            <span class="slider"></span>
-          </label>
+          <textarea id="configEditor" class="code-editor"></textarea>
+          <div id="configMsg" class="msg"></div>
         </div>
-        <div class="toggle-row">
-          <div class="toggle-meta">
-            <strong>Auto-Send Cold Emails Automatically via Gmail</strong>
-            <span>Sends automatically during Start Apply when DeliverabilityGuard approves</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="ctrlStratEmailAutoSend" onchange="pushControl({apply_cold_email_auto_send: this.checked})" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-meta">
-            <strong>Portal Form Filling (Chrome Playwright)</strong>
-            <span>Launch form auto-fill alongside tailored resume generation</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="ctrlStratPortalFill" onchange="pushControl({apply_portal_fill: this.checked})" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-meta">
-            <strong>LinkedIn Connection + Note</strong>
-            <span>Send or review guarded Connect invite for recruiter profiles</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="ctrlStratLiConnect" onchange="pushControl({apply_linkedin_connect: this.checked})" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="toggle-row">
-          <div class="toggle-meta">
-            <strong>LinkedIn Direct Message</strong>
-            <span>Send or review direct LinkedIn DM on connected profiles</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="ctrlStratLiMessage" onchange="pushControl({apply_linkedin_message: this.checked})" />
-            <span class="slider"></span>
-          </label>
-        </div>
-      </div>
-
-      <div class="card" style="margin-top:16px;">
-        <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;">Job Discovery Platform Toggles</h2>
-          <div class="row">
-            <button class="btn secondary" onclick="loadControls()">Reload Controls</button>
-            <button class="btn" onclick="saveThresholdControls()">Save Numeric Caps &amp; Persist</button>
-          </div>
-        </div>
-        <div id="controlsSourceGrid" class="source-grid"></div>
-        <div id="controlsMsg" class="msg"></div>
       </div>
     </section>
   </main>
@@ -912,15 +1349,54 @@
     }
 
     function switchTab(name, btn) {
+      if (name === 'config') {
+        openSettingsCategory('cat-yaml');
+        return;
+      }
       document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.getElementById('tab-' + name).classList.add('active');
-      btn.classList.add('active');
+      const panel = document.getElementById('tab-' + name);
+      if (panel) panel.classList.add('active');
+      const targetBtn = btn || document.querySelector(`.tab-btn[data-tab="${name}"]`);
+      if (targetBtn) targetBtn.classList.add('active');
       if (name === 'tracker') loadApplications();
-      if (name === 'scan') { loadQueue(); loadControls(); }
-      if (name === 'controls') loadControls();
-      if (name === 'accounts') { loadAccountsStatus(); loadRemoteInfo(); }
-      if (name === 'config') loadConfigFile();
+      if (name === 'scan') { loadQueue(); loadControls(); loadScannedJobs(); }
+      if (name === 'controls') { loadControls(); loadConfigFile(); }
+      if (name === 'accounts') { loadProfiles(); loadAccountsStatus(); loadRemoteInfo(); }
+    }
+
+    let _activeSettingsCat = 'all';
+    function openSettingsCategory(cat) {
+      switchTab('controls', document.querySelector('.tab-btn[data-tab="controls"]'));
+      const pill = document.querySelector(`#settingsCatBar .cat-pill[data-cat="${cat}"]`);
+      filterSettingsCategory(cat, pill);
+    }
+
+    function filterSettingsCategory(cat, btn) {
+      _activeSettingsCat = cat || 'all';
+      document.querySelectorAll('#settingsCatBar .cat-pill').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-cat') === _activeSettingsCat);
+      });
+      document.querySelectorAll('.settings-card').forEach(card => {
+        const cardCat = card.getAttribute('data-settings-cat');
+        card.classList.toggle('hidden-cat', _activeSettingsCat !== 'all' && cardCat !== _activeSettingsCat);
+      });
+      if (_activeSettingsCat === 'cat-yaml' || _activeSettingsCat === 'all') {
+        loadConfigFile();
+      }
+      filterSettingsSearch();
+    }
+
+    function filterSettingsSearch() {
+      const q = (document.getElementById('settingsSearchInput')?.value || '').trim().toLowerCase();
+      document.querySelectorAll('.settings-card').forEach(card => {
+        if (!q) {
+          card.classList.remove('hidden-search');
+          return;
+        }
+        const hay = ((card.getAttribute('data-search') || '') + ' ' + card.textContent).toLowerCase();
+        card.classList.toggle('hidden-search', !hay.includes(q));
+      });
     }
 
     async function refreshStatus() {
@@ -930,17 +1406,17 @@
         document.getElementById('candidateBanner').textContent =
           `${data.candidate_name} — ${data.headline} (${data.experience_count} roles, ${data.projects_count} projects, ${data.skills_count} skills)`;
 
-        const dotStrata = document.getElementById('dotStrata');
-        const lblStrata = document.getElementById('lblStrata');
-        if (data.strata.server_online) {
-          dotStrata.className = 'dot ok';
-          lblStrata.textContent = `Strata Online (${data.strata.model})`;
-        } else if (data.strata.weights_format !== 'none' && !data.strata.weights_complete) {
-          dotStrata.className = 'dot warn';
-          lblStrata.textContent = `Strata Incomplete (missing ${data.strata.missing_shards.length} shard)`;
+        const dotOllama = document.getElementById('dotOllama');
+        const lblOllama = document.getElementById('lblOllama');
+        if (data.ollama && data.ollama.server_online) {
+          dotOllama.className = 'dot ok';
+          lblOllama.textContent = `Ollama Online (${data.ollama.model})`;
+        } else if (data.ollama && data.ollama.weights_format !== 'none' && !data.ollama.weights_complete) {
+          dotOllama.className = 'dot warn';
+          lblOllama.textContent = `Ollama Incomplete (missing ${data.ollama.missing_shards.length} shard)`;
         } else {
-          dotStrata.className = 'dot warn';
-          lblStrata.textContent = 'Strata Offline (fallback active)';
+          dotOllama.className = 'dot warn';
+          lblOllama.textContent = 'Ollama Offline (fallback active)';
         }
 
         const dotGem = document.getElementById('dotGemini');
@@ -950,9 +1426,18 @@
 
         const dotGmail = document.getElementById('dotGmail');
         const lblGmail = document.getElementById('lblGmail');
-        const gmailOk = data.accounts && data.accounts.gmail_configured;
-        dotGmail.className = gmailOk ? 'dot ok' : 'dot warn';
-        lblGmail.textContent = gmailOk ? `Gmail Ready` : 'Gmail Vault: Not Set';
+        const gmailConfigured = data.accounts && data.accounts.gmail_configured;
+        const gmailFormatOk = !data.accounts || data.accounts.app_password_format_ok !== false;
+        if (gmailConfigured && gmailFormatOk) {
+          dotGmail.className = 'dot ok';
+          lblGmail.textContent = 'Gmail Ready';
+        } else if (gmailConfigured && !gmailFormatOk) {
+          dotGmail.className = 'dot warn';
+          lblGmail.textContent = 'Gmail: Invalid App Password';
+        } else {
+          dotGmail.className = 'dot warn';
+          lblGmail.textContent = 'Gmail Vault: Not Set';
+        }
 
         if (data.accounts && data.accounts.email_quota) {
           const q = data.accounts.email_quota;
@@ -1035,6 +1520,11 @@
         msg.textContent = data.pdf_generated
           ? 'Tailored resume PDF, ATS score, and outreach saved!'
           : 'Tailored HTML resume and outreach saved (install WeasyPrint/Chromium runtime for PDF export).';
+
+        const toVal = document.getElementById('outreachTo').value.trim();
+        if (_controlsState.apply_cold_email_auto_send && toVal) {
+          await sendColdEmail({ skipConfirm: true });
+        }
         refreshStatus();
       } catch (e) {
         msg.className = 'msg err';
@@ -1057,16 +1547,12 @@
         const res = await fetch(`/api/scan?use_llm=${useLlm}`, { method: 'POST' });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Scan failed');
-        msg.textContent = `Discovered ${data.discovered} | Accepted: ${data.accepted} | Filtered: ${data.filtered_out} | Duplicates skipped: ${data.duplicates_skipped}`;
+        msg.textContent = `Discovered ${data.discovered} | Accepted: ${data.accepted} | Filtered: ${data.filtered_out} | Duplicates skipped: ${data.duplicates_skipped} — Review list updated (${data.review_count ?? 0} saved).`;
         if (data.items && data.items.length) {
           window._lastScanItems = data.items;
-          resBox.innerHTML = data.items.slice(0, 15).map((it, idx) =>
-            `<div class="toggle-row" style="padding:6px 0;">
-              <div>[${esc(it.status)}] <strong>${esc(it.company)}</strong> — ${esc(it.title)}</div>
-              <button class="btn secondary" style="padding:4px 10px;font-size:11px;" onclick="queueScanItem(${idx})">+ Queue</button>
-            </div>`
-          ).join('');
+          resBox.textContent = `Added ${data.items.length} job(s) to the Scanned Jobs Review List below.`;
         }
+        await loadScannedJobs();
         refreshStatus();
       } catch (e) {
         msg.className = 'msg err';
@@ -1077,6 +1563,162 @@
     }
 
     let _queueItemsCache = [];
+    let _scannedJobsCache = [];
+
+    async function loadScannedJobs() {
+      const flt = document.getElementById('scannedFilterSelect')?.value || 'all';
+      try {
+        const res = await fetch(`/api/scanned-jobs?status_filter=${encodeURIComponent(flt)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        _scannedJobsCache = data.items || [];
+        const c = data.counts || {};
+        const bar = document.getElementById('scannedCountsBar');
+        if (bar) {
+          bar.textContent = `Total: ${c.total || 0} • Accepted: ${c.accepted || 0} • Pending: ${c.pending || 0} • Queued: ${c.queued || 0} • Likely Closed: ${c.likely_closed || 0} • Filtered: ${c.filtered_out || 0}`;
+        }
+        renderScannedJobs();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderScannedJobs() {
+      const box = document.getElementById('scannedReviewList');
+      if (!box) return;
+      const q = (document.getElementById('scannedSearchInput')?.value || '').trim().toLowerCase();
+      const sortBy = document.getElementById('scannedSortSelect')?.value || 'recent';
+      let filtered = _scannedJobsCache.filter(it => {
+        if (!q) return true;
+        const hay = `${it.company || ''} ${it.title || ''} ${it.location || ''} ${it.portal || ''} ${it.notes || ''} ${(it.match_reasons || []).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      });
+      if (sortBy === 'match_desc') {
+        filtered = [...filtered].sort((a, b) => Number(b.match_percent || 0) - Number(a.match_percent || 0));
+      }
+      if (!filtered.length) {
+        box.textContent = _scannedJobsCache.length
+          ? 'No scanned jobs match your search query.'
+          : 'No scanned jobs yet. Run a Discovery Scan above to populate this review list.';
+        return;
+      }
+      box.innerHTML = filtered.map((it) => {
+        const idx = _scannedJobsCache.indexOf(it);
+        const isAccepted = it.status === 'DISCOVERED';
+        const statusChip = `<span class="chip ${isAccepted ? '' : 'miss'}" style="margin:0;">${esc(it.status)}</span>`;
+        const rev = it.review_state || 'PENDING';
+        const revChip = `<span class="chip ${rev === 'SKIPPED' ? 'miss' : ''}" style="margin:0;">${esc(rev)}</span>`;
+        const matchPct = Number(it.match_percent || 0);
+        const matchChip = matchPct > 0
+          ? `<span class="chip ${matchPct >= 75 ? '' : 'miss'}" style="margin:0;">${esc(matchPct)}% match</span>`
+          : '';
+        const fitTag = Number(it.llm_fit_score || 0) > 0 ? `<span class="chip" style="margin:0;">Fit ${esc(it.llm_fit_score)}/10</span>` : '';
+        const emailTag = it.recruiter_email ? `<span class="chip" style="margin:0;">Email: ${esc(it.recruiter_email)}</span>` : '';
+        const adv = it.advisories || {};
+        const staleChip = adv.likely_closed && adv.stale_badge
+          ? `<span class="chip miss" style="margin:0;">${esc(adv.stale_badge)}</span>`
+          : '';
+        const guardChip = adv.safeguard_badge
+          ? `<span class="chip ${adv.safeguard_level === 'danger' || adv.safeguard_level === 'warning' ? 'miss' : ''}" style="margin:0;" title="${esc(adv.safeguard_message || '')}">${esc(adv.safeguard_badge)}</span>`
+          : '';
+        const matchReasonsHtml = (it.match_reasons && it.match_reasons.length)
+          ? `<div style="margin-top:5px;font-size:11px;color:var(--ok-text);">${it.match_reasons.map(r => esc(r)).join(' &bull; ')}</div>`
+          : '';
+        const guardBannerHtml = adv.safeguard_message
+          ? `<div style="margin-top:5px;font-size:11px;color:var(--warn-text);"><strong>Host Safeguard:</strong> ${esc(adv.safeguard_message)}</div>`
+          : '';
+        const fullDesc = it.description || it.description_snippet || '';
+        return `
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;">
+          <div class="row" style="justify-content:space-between;align-items:flex-start;">
+            <div style="flex:1;min-width:240px;">
+              <div style="font-size:14px;color:var(--text);">
+                <strong>${esc(it.company || 'Employer')}</strong> &mdash; ${esc(it.title || 'Role')}
+              </div>
+              <div class="row" style="gap:6px;margin-top:6px;">
+                ${matchChip} ${statusChip} ${revChip} ${staleChip} ${guardChip}
+                <span class="chip" style="margin:0;">${esc(it.portal || 'generic')}</span>
+                <span class="chip" style="margin:0;">${esc(it.location || 'Remote')}</span>
+                ${fitTag} ${emailTag}
+              </div>
+              ${matchReasonsHtml}
+              ${guardBannerHtml}
+              ${it.notes ? `<div style="margin-top:6px;font-size:12px;color:var(--muted);"><strong>Gate Note:</strong> ${esc(it.notes)}</div>` : ''}
+              ${fullDesc ? `
+                <details style="margin-top:6px;">
+                  <summary style="cursor:pointer;color:var(--accent);font-size:12px;">Preview JD (${esc(String(fullDesc.length))} chars)</summary>
+                  <pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;color:var(--text);background:var(--bg);padding:10px;border-radius:6px;margin-top:6px;max-height:220px;overflow:auto;">${esc(fullDesc)}</pre>
+                </details>
+              ` : ''}
+              <div style="font-size:11px;color:var(--muted);margin-top:5px;word-break:break-all;">
+                <a href="${esc(it.url)}" target="_blank">${esc(it.url)}</a>
+              </div>
+            </div>
+            <div class="row" style="gap:6px;flex-shrink:0;">
+              ${rev !== 'QUEUED'
+                ? `<button class="btn" style="padding:5px 11px;font-size:11px;" onclick="reviewScannedJob(${idx}, 'queue')">+ Keep &amp; Queue</button>`
+                : `<button class="btn secondary" style="padding:5px 11px;font-size:11px;" onclick="reviewScannedJob(${idx}, 'pending')">Queued (Reset)</button>`}
+              <button class="btn secondary" style="padding:5px 11px;font-size:11px;" onclick="loadScannedToTailor(${idx})">Tailor</button>
+              ${rev !== 'SKIPPED' ? `<button class="btn secondary" style="padding:5px 11px;font-size:11px;" onclick="reviewScannedJob(${idx}, 'skip')">Skip</button>` : ''}
+              <button class="btn secondary" style="padding:5px 11px;font-size:11px;color:#fca5a5;" onclick="reviewScannedJob(${idx}, 'remove')">Remove</button>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function reviewScannedJob(idx, action) {
+      const it = _scannedJobsCache[idx];
+      if (!it || !it.url) return;
+      const res = await fetch('/api/scanned-jobs/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: it.url, action }),
+      });
+      if (res.ok) {
+        await loadScannedJobs();
+        if (action === 'queue') {
+          loadQueue();
+          showBanner(`Queued ${it.company || ''} — ${it.title || it.url} for tailoring/apply.`);
+        } else if (action === 'skip') {
+          refreshStatus();
+        }
+      }
+    }
+
+    async function bulkScannedJobs(action) {
+      const res = await fetch('/api/scanned-jobs/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await loadScannedJobs();
+        loadQueue();
+        if (action === 'queue_all_accepted') {
+          showBanner(`Sent ${data.queued_count || 0} accepted scanned job(s) to Apply Queue.`);
+        }
+      }
+    }
+
+    function loadScannedToTailor(idx) {
+      const it = _scannedJobsCache[idx];
+      if (!it) return;
+      document.getElementById('jobUrl').value = it.url || '';
+      document.getElementById('jobCompany').value = it.company || '';
+      document.getElementById('jobTitle').value = it.title || '';
+      document.getElementById('jobLocation').value = it.location || 'Remote';
+      document.getElementById('jobDescription').value = it.description || it.description_snippet || '';
+      if (it.recruiter_email && document.getElementById('outreachTo')) {
+        document.getElementById('outreachTo').value = it.recruiter_email;
+      }
+      if (it.linkedin_profile_url && document.getElementById('linkedinProfileUrl')) {
+        document.getElementById('linkedinProfileUrl').value = it.linkedin_profile_url;
+      }
+      const firstTabBtn = document.querySelector('.tab-btn');
+      if (firstTabBtn) switchTab('tailor', firstTabBtn);
+    }
 
     async function loadQueue() {
       const res = await fetch('/api/url-queue');
@@ -1115,6 +1757,10 @@
           </div>
         </div>`;
       }).join('');
+      const persistedDrafts = items.filter(it => it.outreach_subject || it.outreach_body);
+      if (persistedDrafts.length) {
+        renderTailoredOutboxFromQueue(items);
+      }
     }
 
     async function addQueueUrls() {
@@ -1227,7 +1873,7 @@
       const outBox = document.getElementById('queueApplyResults');
       const useLlm = document.getElementById('queueUseLlm').checked;
       const coldEmail = document.getElementById('queueColdEmail') ? document.getElementById('queueColdEmail').checked : true;
-      const coldEmailAutoSend = document.getElementById('queueColdEmailAutoSend') ? document.getElementById('queueColdEmailAutoSend').checked : false;
+      const coldEmailAutoSend = !!_controlsState.apply_cold_email_auto_send;
       const portalFill = document.getElementById('queuePortalFill') ? document.getElementById('queuePortalFill').checked : false;
       const linkedinConnect = document.getElementById('queueLinkedinConnect') ? document.getElementById('queueLinkedinConnect').checked : false;
       const linkedinMessage = document.getElementById('queueLinkedinMessage') ? document.getElementById('queueLinkedinMessage').checked : false;
@@ -1261,28 +1907,10 @@
           (data.error_count ? ` (${data.error_count} failed)` : '') +
           (data.browser_apply_message ? ` • ${data.browser_apply_message}` : '.');
 
-        outBox.innerHTML = (data.results || []).map(r => {
-          const actionsHtml = Object.entries(r.channel_actions || {}).map(([ch, info]) =>
-            `<span class="chip" style="margin:0;">${esc(ch)}: ${esc(info.status || '')}</span>`
-          ).join(' ');
-          return `
-          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;">
-            <div class="row" style="justify-content:space-between;margin-bottom:6px;">
-              <strong>${esc(r.job.company)} — ${esc(r.job.title)}</strong>
-              <span>ATS ${r.ats_report.baseline_score}% &rarr; <strong>${r.ats_report.tailored_score}%</strong> (${r.fact_check.passed ? 'PASS' : 'CHECK'})</span>
-            </div>
-            ${actionsHtml ? `<div class="chips" style="margin:4px 0 8px;">${actionsHtml}</div>` : ''}
-            <div style="font-size:12px;margin-bottom:6px;">
-              <a href="${esc(r.html_url)}" target="_blank">Open HTML Resume</a>
-              ${r.pdf_url ? ` &bull; <a href="${esc(r.pdf_url)}" target="_blank">Download PDF</a>` : ''}
-              ${r.detected_recruiter_email ? ` &bull; <strong>Recruiter Email:</strong> ${esc(r.detected_recruiter_email)}` : ''}
-            </div>
-            <div style="font-size:12px;color:var(--muted);margin-bottom:4px;"><strong>Subject:</strong> ${esc(r.outreach.cold_email_subject)}</div>
-            <pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;background:#0b1220;padding:8px;border-radius:6px;margin:4px 0;">${esc(r.outreach.cold_email_body)}</pre>
-            <div style="font-size:11px;color:var(--muted);"><strong>LinkedIn Note (${(r.outreach.linkedin_connection_note || '').length} chars):</strong> ${esc(r.outreach.linkedin_connection_note)}</div>
-          </div>`;
-        }).join('');
-        loadQueue();
+        await loadQueue();
+        if (data.results && data.results.length && !document.getElementById('queueApplyResults').innerHTML.trim()) {
+          renderTailoredOutboxFromResults(data.results);
+        }
         refreshStatus();
       } catch (e) {
         msg.className = 'msg err';
@@ -1292,19 +1920,226 @@
       }
     }
 
+    let _tailoredOutboxCache = [];
+
+    function renderTailoredOutboxFromResults(results) {
+      const normalized = (results || []).map(r => ({
+        url: r.job.url,
+        company: r.job.company,
+        title: r.job.title,
+        location: r.job.location || 'Remote',
+        tailored_ats_score: r.ats_report.tailored_score,
+        baseline_ats_score: r.ats_report.baseline_score,
+        fact_passed: r.fact_check.passed,
+        recruiter_email: r.detected_recruiter_email || '',
+        linkedin_profile_url: r.detected_linkedin_profile || '',
+        outreach_subject: r.outreach.cold_email_subject || '',
+        outreach_body: r.outreach.cold_email_body || '',
+        linkedin_note: r.outreach.linkedin_connection_note || '',
+        pdf_rel_path: r.pdf_rel_path || '',
+        html_url: r.html_url || '',
+        pdf_url: r.pdf_url || '',
+        email_status: (r.channel_actions && r.channel_actions.cold_email && r.channel_actions.cold_email.status) || 'ready_for_send',
+      }));
+      renderTailoredOutboxCards(normalized);
+    }
+
+    function renderTailoredOutboxFromQueue(queueItems) {
+      const normalized = (queueItems || [])
+        .filter(it => it.outreach_subject || it.outreach_body)
+        .map(it => ({
+          url: it.url,
+          company: it.company || 'Employer',
+          title: it.title || 'Target Role',
+          location: it.location || 'Remote',
+          tailored_ats_score: it.tailored_ats_score ?? '--',
+          recruiter_email: it.recruiter_email || '',
+          linkedin_profile_url: it.linkedin_profile_url || '',
+          outreach_subject: it.outreach_subject || '',
+          outreach_body: it.outreach_body || '',
+          linkedin_note: it.linkedin_note || '',
+          pdf_rel_path: it.pdf_rel_path || '',
+          html_url: it.html_url || '',
+          pdf_url: it.pdf_url || '',
+          email_status: it.email_status || (it.recruiter_email ? 'ready_for_send' : 'skipped_no_recruiter_email'),
+        }));
+      renderTailoredOutboxCards(normalized);
+    }
+
+    function renderTailoredOutboxCards(cards) {
+      const outBox = document.getElementById('queueApplyResults');
+      if (!outBox) return;
+      _tailoredOutboxCache = cards || [];
+      if (!_tailoredOutboxCache.length) {
+        outBox.innerHTML = '';
+        return;
+      }
+      const readyCount = _tailoredOutboxCache.filter(c => c.email_status !== 'sent' && c.recruiter_email).length;
+      const batchBar = `
+        <div class="row" style="justify-content:space-between;margin:8px 0 10px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;">
+          <span style="font-size:12px;"><strong>Tailored Mails Action Queue:</strong> ${_tailoredOutboxCache.length} tailored (${readyCount} ready with email)</span>
+          <button class="btn" id="btnProceedSendBatch" onclick="sendAllReadyTailoredMails()" ${readyCount ? '' : 'disabled'}>Proceed &amp; Send All Ready Mails (${readyCount})</button>
+        </div>`;
+
+      outBox.innerHTML = batchBar + _tailoredOutboxCache.map((it, idx) => {
+        const isSent = it.email_status === 'sent';
+        const hasEmail = !!String(it.recruiter_email || '').trim();
+        const statusChip = isSent
+          ? '<span class="chip" style="margin:0;">SENT VIA GMAIL</span>'
+          : (hasEmail
+            ? '<span class="chip" style="margin:0;">READY FOR APPROVAL</span>'
+            : '<span class="chip miss" style="margin:0;">ENTER EMAIL TO SEND</span>');
+        return `
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <div><strong>${esc(it.company)} — ${esc(it.title)}</strong> ${statusChip}</div>
+            <span style="font-size:12px;">ATS: <strong>${esc(it.tailored_ats_score)}%</strong></span>
+          </div>
+          <div style="font-size:12px;margin-bottom:8px;">
+            ${it.html_url ? `<a href="${esc(it.html_url)}" target="_blank">Open HTML Resume</a>` : ''}
+            ${it.pdf_url ? ` &bull; <a href="${esc(it.pdf_url)}" target="_blank">Download PDF</a>` : ''}
+          </div>
+          <div class="grid-2" style="margin-bottom:6px;">
+            <div>
+              <label>To (Recruiter / Careers Email)</label>
+              <input id="tailoredTo_${idx}" type="email" value="${esc(it.recruiter_email)}" placeholder="recruiter@company.com" style="margin-bottom:6px;" />
+            </div>
+            <div>
+              <label>Email Subject</label>
+              <input id="tailoredSubj_${idx}" value="${esc(it.outreach_subject)}" style="margin-bottom:6px;" />
+            </div>
+          </div>
+          <label>Tailored Email Body (Editable)</label>
+          <textarea id="tailoredBody_${idx}" style="min-height:92px;margin-bottom:8px;">${esc(it.outreach_body)}</textarea>
+          <div class="row" style="justify-content:space-between;">
+            <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+              <input type="checkbox" id="tailoredAttach_${idx}" style="width:auto;margin:0;" ${it.pdf_rel_path ? '' : 'disabled'} />
+              Attach tailored PDF resume
+            </label>
+            <div class="row" style="gap:8px;">
+              <button class="btn secondary" style="padding:6px 11px;font-size:12px;" onclick="openOutboxInEditor(${idx})">Open in Editor</button>
+              <button class="btn" id="btnSendTailored_${idx}" style="padding:6px 13px;font-size:12px;" onclick="sendTailoredCardEmail(${idx})" ${isSent ? 'disabled' : ''}>${isSent ? 'Sent' : 'Proceed &amp; Send Mail'}</button>
+            </div>
+          </div>
+          <div id="tailoredSendMsg_${idx}" class="msg"></div>
+          ${it.linkedin_note ? `<div style="font-size:11px;color:var(--muted);margin-top:6px;"><strong>LinkedIn Note (${it.linkedin_note.length} chars):</strong> ${esc(it.linkedin_note)}</div>` : ''}
+        </div>`;
+      }).join('');
+    }
+
+    async function sendTailoredCardEmail(idx) {
+      const it = _tailoredOutboxCache[idx];
+      if (!it) return;
+      const to = (document.getElementById(`tailoredTo_${idx}`)?.value || '').trim();
+      const subject = (document.getElementById(`tailoredSubj_${idx}`)?.value || '').trim();
+      const body = (document.getElementById(`tailoredBody_${idx}`)?.value || '').trim();
+      const attach = !!document.getElementById(`tailoredAttach_${idx}`)?.checked;
+      const msg = document.getElementById(`tailoredSendMsg_${idx}`);
+      const btn = document.getElementById(`btnSendTailored_${idx}`);
+      if (!to || !subject || !body) {
+        if (msg) { msg.className = 'msg err'; msg.textContent = 'Enter a recipient email, subject, and body first.'; }
+        return;
+      }
+      if (!_controlsState.apply_cold_email_auto_send && !confirm(`Proceed and send tailored email to ${to}?\n\nSubject: ${subject}`)) {
+        return;
+      }
+      if (btn) btn.disabled = true;
+      if (msg) { msg.className = 'msg'; msg.textContent = `Sending to ${to}...`; }
+      try {
+        const res = await fetch('/api/outreach/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to_email: to,
+            subject,
+            body,
+            attachment_path: attach && it.pdf_rel_path ? it.pdf_rel_path : null,
+            job_url: it.url,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Send failed');
+        if (msg) { msg.className = 'msg'; msg.textContent = `Sent to ${data.to} from ${data.from}.`; }
+        await loadQueue();
+        refreshStatus();
+      } catch (e) {
+        if (msg) { msg.className = 'msg err'; msg.textContent = e.message; }
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function sendAllReadyTailoredMails() {
+      const batch = [];
+      _tailoredOutboxCache.forEach((it, idx) => {
+        if (it.email_status === 'sent') return;
+        const to = (document.getElementById(`tailoredTo_${idx}`)?.value || '').trim();
+        const subject = (document.getElementById(`tailoredSubj_${idx}`)?.value || '').trim();
+        const body = (document.getElementById(`tailoredBody_${idx}`)?.value || '').trim();
+        const attach = !!document.getElementById(`tailoredAttach_${idx}`)?.checked;
+        if (to && subject && body) {
+          batch.push({
+            to_email: to,
+            subject,
+            body,
+            attachment_path: attach && it.pdf_rel_path ? it.pdf_rel_path : null,
+            job_url: it.url,
+          });
+        }
+      });
+      if (!batch.length) {
+        showBanner('Enter at least one recipient email on a tailored card before proceeding.', true);
+        return;
+      }
+      if (!confirm(`Proceed and send ${batch.length} tailored email(s) via Gmail?`)) return;
+      const msg = document.getElementById('queueApplyMsg');
+      if (msg) { msg.className = 'msg'; msg.textContent = `Sending ${batch.length} tailored email(s)...`; }
+      const res = await fetch('/api/outreach/send-tailored-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: batch }),
+      });
+      const data = await res.json();
+      if (msg) {
+        msg.className = data.failed_count && !data.sent_count ? 'msg err' : 'msg';
+        msg.textContent = `Sent ${data.sent_count || 0} email(s)` + (data.failed_count ? ` (${data.failed_count} deferred/failed — check quota/cooldown)` : '.');
+      }
+      await loadQueue();
+      refreshStatus();
+    }
+
+    function openOutboxInEditor(idx) {
+      const it = _tailoredOutboxCache[idx];
+      if (!it) return;
+      document.getElementById('jobUrl').value = it.url || '';
+      document.getElementById('jobCompany').value = it.company || '';
+      document.getElementById('jobTitle').value = it.title || '';
+      document.getElementById('jobLocation').value = it.location || 'Remote';
+      document.getElementById('outreachTo').value = document.getElementById(`tailoredTo_${idx}`)?.value || it.recruiter_email || '';
+      document.getElementById('outreachSubject').value = document.getElementById(`tailoredSubj_${idx}`)?.value || it.outreach_subject || '';
+      document.getElementById('outreachBody').value = document.getElementById(`tailoredBody_${idx}`)?.value || it.outreach_body || '';
+      if (document.getElementById('linkedinNote')) document.getElementById('linkedinNote').value = it.linkedin_note || '';
+      _lastPdfRelPath = it.pdf_rel_path || '';
+      const firstTabBtn = document.querySelector('.tab-btn');
+      if (firstTabBtn) switchTab('tailor', firstTabBtn);
+    }
+
     async function loadApplications() {
       const st = document.getElementById('statusFilter').value;
       const res = await fetch('/api/applications' + (st ? `?status=${encodeURIComponent(st)}` : ''));
       const data = await res.json();
+      window._appsCache = data.applications || [];
       const tbody = document.getElementById('appsTableBody');
       const statuses = ['DISCOVERED','TAILORED','READY_FOR_REVIEW','SUBMITTED','FILTERED_OUT','SKIPPED','FAILED'];
-      tbody.innerHTML = (data.applications || []).map(r => {
+      tbody.innerHTML = (data.applications || []).map((r, appIdx) => {
         const opts = statuses.map(s => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${s}</option>`).join('');
         const safeUrl = encodeURIComponent(r.normalized_url);
         const fileLinks = [
           r.resume_file_url ? `<a href="${esc(r.resume_file_url)}" target="_blank">Resume</a>` : '',
           r.outreach_file_url ? `<a href="${esc(r.outreach_file_url)}" target="_blank">Outreach</a>` : '',
         ].filter(Boolean).join(' &bull; ');
+        const reviewBtn = r.outreach_rel_path
+          ? ` <button class="btn secondary" style="padding:3px 8px;font-size:11px;margin-left:4px;" onclick="openOutreachFromTracker(${appIdx})">Review / Send Mail</button>`
+          : '';
         return `<tr>
           <td><strong>${esc(r.company)}</strong></td>
           <td><a href="${esc(r.url)}" target="_blank">${esc(r.title)}</a></td>
@@ -1312,9 +2147,25 @@
           <td><select style="width:auto;margin:0;padding:4px 6px;" onchange="changeAppStatus(decodeURIComponent('${safeUrl}'), this.value)">${opts}</select></td>
           <td>${Number(r.llm_fit_score || 0).toFixed(1)}</td>
           <td>${Number(r.tailored_ats_score || 0).toFixed(1)}%</td>
-          <td style="font-size:11px;color:var(--muted);">${fileLinks ? fileLinks + '<br>' : ''}${esc(r.notes || '')}</td>
+          <td style="font-size:11px;color:var(--muted);">${fileLinks ? fileLinks + reviewBtn + '<br>' : ''}${esc(r.notes || '')}</td>
         </tr>`;
       }).join('') || '<tr><td colspan="7" style="color:var(--muted);">No tracked applications yet.</td></tr>';
+    }
+
+    async function openOutreachFromTracker(appIdx) {
+      const r = (window._appsCache || [])[appIdx];
+      if (!r || !r.outreach_rel_path) return;
+      const res = await fetch(`/api/outreach/draft?path=${encodeURIComponent(r.outreach_rel_path)}`);
+      if (!res.ok) return;
+      const draft = await res.json();
+      document.getElementById('jobUrl').value = r.url || '';
+      document.getElementById('jobCompany').value = r.company || '';
+      document.getElementById('jobTitle').value = r.title || '';
+      document.getElementById('jobLocation').value = r.location || 'Remote';
+      applyOutreachData(draft);
+      _lastPdfRelPath = r.resume_rel_path || '';
+      const firstTabBtn = document.querySelector('.tab-btn');
+      if (firstTabBtn) switchTab('tailor', firstTabBtn);
     }
 
     async function changeAppStatus(normalizedUrl, status) {
@@ -1451,11 +2302,12 @@
       refreshStatus();
     }
 
-    async function sendColdEmail() {
+    async function sendColdEmail(opts = {}) {
       const to = document.getElementById('outreachTo').value.trim();
       const subject = document.getElementById('outreachSubject').value.trim();
       const body = document.getElementById('outreachBody').value.trim();
       const attach = document.getElementById('attachPdf').checked;
+      const jobUrl = (document.getElementById('jobUrl')?.value || '').trim();
       const msg = document.getElementById('emailSendMsg');
       const btn = document.getElementById('btnSendEmail');
 
@@ -1464,8 +2316,10 @@
         msg.textContent = 'Enter recipient email, subject, and body before sending.';
         return;
       }
-      if (!confirm(`Send this cold email to ${to}?\n\nSubject: ${subject}`)) {
-        return;
+      if (!opts.skipConfirm && !_controlsState.apply_cold_email_auto_send) {
+        if (!confirm(`Proceed and send this tailored email to ${to}?\n\nSubject: ${subject}`)) {
+          return;
+        }
       }
 
       btn.disabled = true;
@@ -1480,6 +2334,7 @@
             subject,
             body,
             attachment_path: attach && _lastPdfRelPath ? _lastPdfRelPath : null,
+            job_url: jobUrl || null,
           }),
         });
         const data = await res.json();
@@ -1611,9 +2466,17 @@
       const res = await fetch('/api/accounts/status');
       const data = await res.json();
       document.getElementById('vaultGmailAddr').value = data.gmail_address || '';
-      document.getElementById('vaultStatusBox').textContent = data.gmail_configured
-        ? `Configured for ${data.gmail_address} (stored in ${data.vault_backend})`
-        : `Not configured yet (backend: ${data.vault_backend})`;
+      const vBox = document.getElementById('vaultStatusBox');
+      if (data.gmail_configured && data.app_password_format_ok === false) {
+        vBox.className = 'msg err';
+        vBox.textContent = `WARNING: Saved credential for ${data.gmail_address} is NOT a 16-letter Google App Password (Gmail SMTP rejects regular account passwords). Generate a 16-letter App Password at myaccount.google.com/apppasswords and re-save it below.`;
+      } else if (data.gmail_configured) {
+        vBox.className = 'msg';
+        vBox.textContent = `Configured for ${data.gmail_address} (16-letter App Password in ${data.vault_backend}). Click "Test Gmail Connection" to verify SMTP login.`;
+      } else {
+        vBox.className = 'msg';
+        vBox.textContent = `Not configured yet (backend: ${data.vault_backend})`;
+      }
       document.getElementById('geminiVaultStatusBox').textContent = data.gemini_vault_configured
         ? `Gemini API key stored securely in ${data.vault_backend}`
         : `Not stored in Credential Manager (checking .env if set)`;
@@ -1677,6 +2540,26 @@
       refreshStatus();
     }
 
+    async function testGmailVault() {
+      const msg = document.getElementById('vaultMsg');
+      const btn = document.getElementById('btnTestGmail');
+      if (btn) btn.disabled = true;
+      msg.className = 'msg';
+      msg.textContent = 'Testing live Gmail SMTP authentication (465/587)...';
+      try {
+        const res = await fetch('/api/accounts/gmail/test', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Gmail SMTP verification failed');
+        msg.className = 'msg';
+        msg.textContent = data.message || 'Gmail SMTP login succeeded!';
+      } catch (e) {
+        msg.className = 'msg err';
+        msg.textContent = e.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function copyText(id, btn) {
       const el = document.getElementById(id);
       const val = el.value || '';
@@ -1694,33 +2577,121 @@
       }
     }
 
-    let _controlsState = { enabled_sources: [], available_sources: [] };
+    let _controlsState = { enabled_sources: [], available_sources: [], job_type_filter: 'all', available_job_types: ['all', 'remote_only', 'hybrid', 'onsite'], remote_only: false };
+    const JOB_TYPE_LABELS = { all: 'All Jobs', remote_only: 'Remote Only', hybrid: 'Hybrid', onsite: 'On-Site' };
+
+    function renderJobTypeToggle(containerId) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const activeMode = _controlsState.job_type_filter || (_controlsState.remote_only ? 'remote_only' : 'all');
+      const modes = _controlsState.available_job_types || ['all', 'remote_only', 'hybrid', 'onsite'];
+      box.innerHTML = modes.map(mode => `
+        <button type="button" class="seg-btn ${activeMode === mode ? 'active' : ''}" onclick="setJobTypeFilter('${esc(mode)}')">${esc(JOB_TYPE_LABELS[mode] || mode)}</button>
+      `).join('');
+    }
+
+    function setJobTypeFilter(mode) {
+      pushControl({ job_type_filter: mode, remote_only: mode === 'remote_only' });
+    }
+
+    const SOURCE_GROUPS = [
+      { label: 'Direct & Open Tech ATS Feeds', keys: ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'bamboohr', 'teamtailor', 'recruitee', 'pinpoint', 'comeet', 'rippling', 'dover', 'jazzhr', 'zoho_recruit', 'gem', 'manatal'] },
+      { label: 'Remote & General Job Boards', keys: ['remoteok', 'remotive', 'weworkremotely', 'workingnomads', 'careers_page', 'url_queue'] },
+      { label: 'Enterprise & Browser Portals', keys: ['workday', 'linkedin', 'indeed'] },
+    ];
 
     function renderSourceToggles(containerId) {
       const box = document.getElementById(containerId);
       if (!box) return;
       const enabled = new Set(_controlsState.enabled_sources || []);
-      box.innerHTML = (_controlsState.available_sources || []).map(src => `
+      const avail = _controlsState.available_sources || [];
+      const chip = src => `
         <div class="source-chip">
           <span>${esc(src)}</span>
           <label class="switch">
             <input type="checkbox" ${enabled.has(src) ? 'checked' : ''} onchange="toggleSource('${esc(src)}', this.checked)" />
             <span class="slider"></span>
           </label>
-        </div>
+        </div>`;
+
+      if (containerId === 'controlsSourceGrid') {
+        const grouped = new Set();
+        let html = '';
+        SOURCE_GROUPS.forEach(g => {
+          const items = g.keys.filter(k => avail.includes(k));
+          items.forEach(k => grouped.add(k));
+          if (items.length) {
+            html += `<div style="margin-bottom:10px;"><div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:4px;">${esc(g.label)}</div><div class="source-grid">${items.map(chip).join('')}</div></div>`;
+          }
+        });
+        const leftovers = avail.filter(k => !grouped.has(k));
+        if (leftovers.length) {
+          html += `<div><div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:4px;">Other Sources</div><div class="source-grid">${leftovers.map(chip).join('')}</div></div>`;
+        }
+        box.innerHTML = html;
+      } else {
+        box.innerHTML = avail.map(chip).join('');
+      }
+    }
+
+    function setSourcePreset(preset) {
+      const avail = _controlsState.available_sources || [];
+      const core = ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'bamboohr', 'workday', 'remoteok', 'remotive', 'weworkremotely', 'workingnomads', 'careers_page', 'url_queue'];
+      const next = preset === 'all' ? avail : (preset === 'core' ? avail.filter(s => core.includes(s)) : ['url_queue']);
+      pushControl({ enabled_sources: next });
+    }
+
+    function renderEmailDeliveryToggle(containerId) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const direct = !!_controlsState.apply_cold_email_auto_send;
+      box.innerHTML = `
+        <button type="button" class="seg-btn ${!direct ? 'active' : ''}" onclick="pushControl({apply_cold_email_auto_send: false})">Wait for User Review</button>
+        <button type="button" class="seg-btn ${direct ? 'active' : ''}" onclick="pushControl({apply_cold_email_auto_send: true})">Send Directly After Tailoring</button>
+      `;
+    }
+
+    const EXP_LEVEL_LABELS = { fresher: 'Fresher', entry: 'Entry', mid: 'Mid', senior: 'Senior', lead: 'Lead', management: 'Management' };
+
+    function renderExpLevelToggles(containerId) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const selected = new Set(_controlsState.experience_levels || []);
+      const levels = _controlsState.available_experience_levels || ['fresher', 'entry', 'mid', 'senior', 'lead', 'management'];
+      box.innerHTML = levels.map(lvl => `
+        <button type="button" class="seg-btn ${selected.has(lvl) ? 'active' : ''}" onclick="toggleExpLevel('${esc(lvl)}')">${esc(EXP_LEVEL_LABELS[lvl] || lvl)}</button>
       `).join('');
+    }
+
+    function toggleExpLevel(lvl) {
+      const next = new Set(_controlsState.experience_levels || []);
+      if (next.has(lvl)) next.delete(lvl);
+      else next.add(lvl);
+      pushControl({ experience_levels: Array.from(next) });
+    }
+
+    function saveExcludeKeywords(inputId) {
+      const raw = document.getElementById(inputId)?.value || '';
+      const kws = raw.split(',').map(s => s.trim()).filter(Boolean);
+      pushControl({ exclude_keywords: kws });
     }
 
     function applyControlsToUi(c) {
       _controlsState = c;
-      if (document.getElementById('ctrlRoutingMode')) document.getElementById('ctrlRoutingMode').value = c.strata_routing_mode;
+      if (document.getElementById('ctrlRoutingMode')) document.getElementById('ctrlRoutingMode').value = c.routing_mode;
       if (document.getElementById('ctrlStrictFact')) document.getElementById('ctrlStrictFact').checked = !!c.strict_fact_verification;
+      if (document.getElementById('ctrlMinFitScore')) document.getElementById('ctrlMinFitScore').value = c.min_llm_fit_score ?? 7.0;
+      if (document.getElementById('ctrlTargetAts')) document.getElementById('ctrlTargetAts').value = c.target_ats_score ?? 78.0;
+      if (document.getElementById('ctrlMaxTailorRetries')) document.getElementById('ctrlMaxTailorRetries').value = c.max_tailor_retries ?? 3;
+      if (document.getElementById('ctrlMaxJobsPerScan')) document.getElementById('ctrlMaxJobsPerScan').value = c.max_jobs_per_scan ?? 120;
       if (document.getElementById('ctrlAutoSubmit')) document.getElementById('ctrlAutoSubmit').checked = c.execution_mode === 'auto-submit';
       if (document.getElementById('ctrlUseStealth')) document.getElementById('ctrlUseStealth').checked = !!c.use_stealth;
       if (document.getElementById('ctrlScreenshots')) document.getElementById('ctrlScreenshots').checked = !!c.screenshot_before_submit;
       if (document.getElementById('ctrlMaxDailyApps')) document.getElementById('ctrlMaxDailyApps').value = c.max_daily_applications;
       if (document.getElementById('ctrlMinAts')) document.getElementById('ctrlMinAts').value = c.auto_submit_min_ats_score;
       if (document.getElementById('ctrlLiActiveHours')) document.getElementById('ctrlLiActiveHours').checked = !!c.linkedin_enforce_active_hours;
+      if (document.getElementById('ctrlLiHourStart')) document.getElementById('ctrlLiHourStart').value = c.linkedin_active_hour_start ?? 8;
+      if (document.getElementById('ctrlLiHourEnd')) document.getElementById('ctrlLiHourEnd').value = c.linkedin_active_hour_end ?? 21;
       if (document.getElementById('ctrlLiReview')) document.getElementById('ctrlLiReview').checked = !!c.linkedin_review_before_send;
       if (document.getElementById('ctrlLiUnique')) document.getElementById('ctrlLiUnique').checked = !!c.linkedin_block_identical_note_reuse;
       if (document.getElementById('ctrlLiDaily')) document.getElementById('ctrlLiDaily').value = c.linkedin_max_daily_connections;
@@ -1729,21 +2700,48 @@
       if (document.getElementById('ctrlLiCooldown')) document.getElementById('ctrlLiCooldown').value = c.linkedin_min_cooldown_seconds;
       if (document.getElementById('ctrlEmailMx')) document.getElementById('ctrlEmailMx').checked = !!c.email_verify_recipient_domain;
       if (document.getElementById('ctrlEmailUnique')) document.getElementById('ctrlEmailUnique').checked = !!c.email_block_identical_body_reuse;
-      if (document.getElementById('ctrlSheetsSync')) document.getElementById('ctrlSheetsSync').checked = !!c.enable_google_sheets;
-      if (document.getElementById('ctrlCsvBackup')) document.getElementById('ctrlCsvBackup').checked = !!c.always_write_csv_backup;
       if (document.getElementById('ctrlEmailDaily')) document.getElementById('ctrlEmailDaily').value = c.email_max_daily;
       if (document.getElementById('ctrlEmailHourly')) document.getElementById('ctrlEmailHourly').value = c.email_max_hourly;
       if (document.getElementById('ctrlEmailCooldown')) document.getElementById('ctrlEmailCooldown').value = c.email_min_cooldown_seconds;
+      if (document.getElementById('ctrlEmailDupDays')) document.getElementById('ctrlEmailDupDays').value = c.email_duplicate_recipient_cooldown_days ?? 14;
+      if (document.getElementById('ctrlSheetsSync')) document.getElementById('ctrlSheetsSync').checked = !!c.enable_google_sheets;
+      if (document.getElementById('ctrlCsvBackup')) document.getElementById('ctrlCsvBackup').checked = !!c.always_write_csv_backup;
+      if (document.getElementById('ctrlWorksheetName')) document.getElementById('ctrlWorksheetName').value = c.worksheet_name || 'Applications';
       if (document.getElementById('ctrlStratColdEmail')) document.getElementById('ctrlStratColdEmail').checked = !!c.apply_cold_email;
       if (document.getElementById('ctrlStratEmailAutoSend')) document.getElementById('ctrlStratEmailAutoSend').checked = !!c.apply_cold_email_auto_send;
       if (document.getElementById('ctrlStratPortalFill')) document.getElementById('ctrlStratPortalFill').checked = !!c.apply_portal_fill;
       if (document.getElementById('ctrlStratLiConnect')) document.getElementById('ctrlStratLiConnect').checked = !!c.apply_linkedin_connect;
       if (document.getElementById('ctrlStratLiMessage')) document.getElementById('ctrlStratLiMessage').checked = !!c.apply_linkedin_message;
       if (document.getElementById('queueColdEmail')) document.getElementById('queueColdEmail').checked = !!c.apply_cold_email;
-      if (document.getElementById('queueColdEmailAutoSend')) document.getElementById('queueColdEmailAutoSend').checked = !!c.apply_cold_email_auto_send;
       if (document.getElementById('queuePortalFill')) document.getElementById('queuePortalFill').checked = !!c.apply_portal_fill;
       if (document.getElementById('queueLinkedinConnect')) document.getElementById('queueLinkedinConnect').checked = !!c.apply_linkedin_connect;
       if (document.getElementById('queueLinkedinMessage')) document.getElementById('queueLinkedinMessage').checked = !!c.apply_linkedin_message;
+      const isRemoteOnly = !!c.remote_only || c.job_type_filter === 'remote_only';
+      if (document.getElementById('scanRemoteOnlyToggle')) document.getElementById('scanRemoteOnlyToggle').checked = isRemoteOnly;
+      if (document.getElementById('ctrlRemoteOnly')) document.getElementById('ctrlRemoteOnly').checked = isRemoteOnly;
+      if (document.getElementById('scanDatePosted')) document.getElementById('scanDatePosted').value = String(c.date_posted_max_days || 0);
+      if (document.getElementById('ctrlDatePosted')) document.getElementById('ctrlDatePosted').value = String(c.date_posted_max_days || 0);
+      const exKwStr = (c.exclude_keywords || []).join(', ');
+      if (document.getElementById('scanExcludeKw')) document.getElementById('scanExcludeKw').value = exKwStr;
+      if (document.getElementById('ctrlExcludeKw')) document.getElementById('ctrlExcludeKw').value = exKwStr;
+      if (document.getElementById('scanIncludeUnlistedExp')) document.getElementById('scanIncludeUnlistedExp').checked = c.include_unlisted_experience !== false;
+      if (document.getElementById('ctrlIncludeUnlistedExp')) document.getElementById('ctrlIncludeUnlistedExp').checked = c.include_unlisted_experience !== false;
+      if (document.getElementById('scanIncludeUnlistedSalary')) document.getElementById('scanIncludeUnlistedSalary').checked = c.include_unlisted_salary !== false;
+      if (document.getElementById('ctrlIncludeUnlistedSalary')) document.getElementById('ctrlIncludeUnlistedSalary').checked = c.include_unlisted_salary !== false;
+      const summaryEl = document.getElementById('scanActiveFiltersSummary');
+      if (summaryEl) {
+        const jt = JOB_TYPE_LABELS[c.job_type_filter || 'all'] || c.job_type_filter || 'All';
+        const lvls = (c.experience_levels && c.experience_levels.length) ? c.experience_levels.join(', ') : 'All Levels';
+        const days = Number(c.date_posted_max_days || 0) > 0 ? `${c.date_posted_max_days}d` : 'Anytime';
+        const srcCount = (c.enabled_sources || []).length;
+        summaryEl.textContent = `Active: ${jt} • ${lvls} • ${days} • ${srcCount} sources` + (exKwStr ? ` • Excl: ${exKwStr}` : '');
+      }
+      renderExpLevelToggles('scanExpLevels');
+      renderExpLevelToggles('ctrlExpLevels');
+      renderEmailDeliveryToggle('tailorEmailDeliveryToggle');
+      renderEmailDeliveryToggle('queueEmailDeliveryToggle');
+      renderJobTypeToggle('scanJobTypeToggle');
+      renderJobTypeToggle('ctrlJobTypeToggle');
       renderSourceToggles('controlsSourceGrid');
       renderSourceToggles('scanSourceToggles');
     }
@@ -1793,8 +2791,14 @@
 
     function saveThresholdControls() {
       pushControl({
+        min_llm_fit_score: Number(document.getElementById('ctrlMinFitScore').value || 7.0),
+        target_ats_score: Number(document.getElementById('ctrlTargetAts').value || 78.0),
+        max_tailor_retries: Number(document.getElementById('ctrlMaxTailorRetries').value || 3),
+        max_jobs_per_scan: Number(document.getElementById('ctrlMaxJobsPerScan').value || 120),
         max_daily_applications: Number(document.getElementById('ctrlMaxDailyApps').value || 15),
         auto_submit_min_ats_score: Number(document.getElementById('ctrlMinAts').value || 85),
+        linkedin_active_hour_start: Number(document.getElementById('ctrlLiHourStart').value ?? 8),
+        linkedin_active_hour_end: Number(document.getElementById('ctrlLiHourEnd').value ?? 21),
         linkedin_max_daily_connections: Number(document.getElementById('ctrlLiDaily').value || 8),
         linkedin_max_weekly_connections: Number(document.getElementById('ctrlLiWeekly').value || 35),
         linkedin_max_hourly_connections: Number(document.getElementById('ctrlLiHourly').value || 3),
@@ -1802,6 +2806,8 @@
         email_max_daily: Number(document.getElementById('ctrlEmailDaily').value || 10),
         email_max_hourly: Number(document.getElementById('ctrlEmailHourly').value || 3),
         email_min_cooldown_seconds: Number(document.getElementById('ctrlEmailCooldown').value || 180),
+        email_duplicate_recipient_cooldown_days: Number(document.getElementById('ctrlEmailDupDays').value || 14),
+        worksheet_name: (document.getElementById('ctrlWorksheetName')?.value || 'Applications').trim() || 'Applications',
       });
     }
 
@@ -1829,13 +2835,13 @@
       }
     }
 
-    async function startStrata() {
-      const btn = document.getElementById('btnStrataStart');
+    async function startOllama() {
+      const btn = document.getElementById('btnOllamaStart');
       if (btn) btn.disabled = true;
       try {
-        const res = await fetch('/api/actions/strata/start', { method: 'POST' });
+        const res = await fetch('/api/actions/ollama/start', { method: 'POST' });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Could not start Strata');
+        if (!res.ok) throw new Error(data.detail || 'Could not start Ollama');
         showBanner(data.message);
         refreshStatus();
       } catch (e) {
@@ -1936,6 +2942,7 @@
             refreshStatus();
             loadControls();
             loadQueue();
+            loadScannedJobs();
           }
         } catch (_) {}
       };
@@ -1946,9 +2953,128 @@
       };
     }
 
+    function openProfilesManager() {
+      const btn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.textContent.includes('Accounts'));
+      if (btn) switchTab('accounts', btn);
+      loadProfiles();
+      setTimeout(() => document.getElementById('profilesManagerCard')?.scrollIntoView({ behavior: 'smooth' }), 80);
+    }
+
+    function _refreshAllProfilePanes() {
+      loadProfiles();
+      refreshStatus();
+      loadControls();
+      loadQueue();
+      loadScannedJobs();
+      loadAccountsStatus();
+      loadApplications();
+      if (document.getElementById('tab-config')?.classList.contains('active')) {
+        loadConfigFile();
+      }
+    }
+
+    async function loadProfiles() {
+      try {
+        const res = await fetch('/api/profiles');
+        if (!res.ok) return;
+        const data = await res.json();
+        const sel = document.getElementById('profileSelect');
+        if (sel) {
+          sel.innerHTML = (data.profiles || []).map(p =>
+            `<option value="${esc(p.slug)}" ${p.active ? 'selected' : ''}>Profile: ${esc(p.name)}</option>`
+          ).join('');
+        }
+        const box = document.getElementById('profilesListBox');
+        if (box) {
+          box.innerHTML = (data.profiles || []).map(p => `
+            <div class="toggle-row" style="padding:7px 0;">
+              <div>
+                <strong>${esc(p.name)}</strong> (<code>${esc(p.slug)}</code>)
+                ${p.active ? '<span class="chip" style="margin-left:6px;">ACTIVE</span>' : ''}
+                <div style="font-size:11px;color:var(--muted);">${esc(p.base_dir)}</div>
+              </div>
+              <div class="row" style="gap:6px;">
+                ${!p.active ? `<button class="btn secondary" style="padding:4px 10px;font-size:11px;" onclick="switchProfile('${esc(p.slug)}')">Switch</button>` : ''}
+                ${p.slug !== 'default' ? `<button class="btn secondary" style="padding:4px 10px;font-size:11px;color:#fca5a5;" onclick="deleteProfile('${esc(p.slug)}')">Delete</button>` : ''}
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function switchProfile(slug) {
+      const msg = document.getElementById('profileActionMsg');
+      const res = await fetch('/api/profiles/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug }),
+      });
+      if (res.ok) {
+        if (msg) {
+          msg.className = 'msg';
+          msg.textContent = `Switched active workspace to '${slug}'.`;
+        }
+        showBanner(`Active profile switched to '${slug}'.`);
+        _refreshAllProfilePanes();
+      }
+    }
+
+    async function createNewProfile() {
+      const name = document.getElementById('newProfName').value.trim();
+      const fullName = document.getElementById('newProfFullName').value.trim();
+      const email = document.getElementById('newProfEmail').value.trim();
+      const clone = document.getElementById('newProfClone').checked;
+      const msg = document.getElementById('profileActionMsg');
+      if (!name) {
+        msg.className = 'msg err';
+        msg.textContent = 'Enter a profile name first.';
+        return;
+      }
+      const curSlug = document.getElementById('profileSelect')?.value || 'default';
+      const res = await fetch('/api/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          clone_from: clone ? curSlug : null,
+          full_name: fullName,
+          email,
+          activate: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.className = 'msg err';
+        msg.textContent = data.detail || 'Could not create profile';
+      } else {
+        document.getElementById('newProfName').value = '';
+        document.getElementById('newProfFullName').value = '';
+        document.getElementById('newProfEmail').value = '';
+        msg.className = 'msg';
+        msg.textContent = `Created & activated isolated profile '${data.active_profile}'.`;
+        showBanner(`Created isolated profile '${data.active_profile}'.`);
+        _refreshAllProfilePanes();
+      }
+    }
+
+    async function deleteProfile(slug) {
+      if (!confirm(`Delete isolated profile '${slug}' and all its local files?`)) return;
+      const res = await fetch(`/api/profiles/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        showBanner(`Deleted profile '${slug}'. Active profile: '${data.active_profile}'.`);
+        _refreshAllProfilePanes();
+      }
+    }
+
+    loadProfiles();
     refreshStatus();
     loadControls();
     loadQueue();
+    loadScannedJobs();
     loadRemoteInfo();
     connectRemoteSocket();
   </script>

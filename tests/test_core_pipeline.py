@@ -1,4 +1,4 @@
-"""Tests for config loading, Strata LLM routing, ATS scoring, FactVerifier, and tailoring."""
+"""Tests for config loading, Ollama LLM routing, ATS scoring, FactVerifier, and tailoring."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 from core.ats_scorer import ATSScorer
 from core.config import EnvConfig, load_app_config, load_canonical_resume, load_filter_rules
 from core.fact_verifier import FactVerifier
-from core.llm_client import ModelTier, StrataLLMClient, discover_local_qwen4_weights
+from core.llm_client import ModelTier, OllamaLLMClient, discover_local_qwen4_weights
 from core.models import JobPosting, PortalType, TailoredExperienceItem, TailoredResume
 from core.relevance_filter import RelevanceFilter
 from core.tailor import ResumeTailor
@@ -26,40 +26,38 @@ def test_configs_and_canonical_resume_load() -> None:
     assert "Python" in canonical.all_canonical_skills()
 
 
-def test_strata_routing_hybrid_and_local_weights_discovery(tmp_path: Path, monkeypatch) -> None:
+def test_ollama_routing_hybrid_and_local_weights_discovery(tmp_path: Path, monkeypatch) -> None:
     weights_dir = tmp_path / "qwen4"
     weights_dir.mkdir()
-    profile_json = weights_dir / "strata-qwen4.json"
-    profile_json.write_text('{"model": "qwen4-35b-a3b"}', encoding="utf-8")
-    ple_gguf = weights_dir / "Qwen4-35B-A3B-PLE-Q4.gguf"
-    ple_gguf.write_bytes(b"GGUF")
+    gguf_file = weights_dir / "qwen4-35b-a3b-q4.gguf"
+    gguf_file.write_bytes(b"GGUF")
 
     info = discover_local_qwen4_weights(weights_dir)
-    assert info.format == "strata_pack"
-    assert info.strata_profile == profile_json
-    assert info.ple_gguf_file == ple_gguf
+    assert info.format == "gguf"
+    assert info.primary_file == gguf_file
     assert info.is_complete is True
 
     cfg = load_app_config().model_copy(deep=True)
+    cfg.llm.routing_mode = "hybrid"
     cfg.env = EnvConfig(
-        strata_routing_mode="hybrid",
-        local_llm_backend="strata",
+        routing_mode="hybrid",
+        local_llm_backend="ollama",
         local_model_path=str(weights_dir),
-        local_llm_base_url="http://127.0.0.1:8080/v1",
-        local_llm_model="qwen4-35b-a3b",
+        local_llm_base_url="http://127.0.0.1:11434/v1",
+        local_llm_model="qwen4:35b-a3b",
         gemini_api_key="AIzaFakeTestKey123",
-        gemini_model="gemini-2.5-pro",
-        gemini_fast_model="gemini-2.5-flash",
+        gemini_model="gemini-3.8-flash",
+        gemini_fast_model="gemini-3.5-flash-lite",
     )
-    client = StrataLLMClient(cfg)
-    monkeypatch.setattr(StrataLLMClient, "_http_endpoint_reachable", staticmethod(lambda _u: True))
+    client = OllamaLLMClient(cfg)
+    monkeypatch.setattr(OllamaLLMClient, "_http_endpoint_reachable", staticmethod(lambda _u: True))
 
     fast_provider, fast_model = client._resolve_route(ModelTier.FAST)
     prec_provider, prec_model = client._resolve_route(ModelTier.PRECISION)
     assert fast_provider == "local_qwen4"
-    assert fast_model == "qwen4-35b-a3b"
+    assert fast_model == "qwen4:35b-a3b"
     assert prec_provider == "gemini"
-    assert prec_model == "gemini-2.5-pro"
+    assert prec_model == "gemini-3.8-flash"
 
 
 def test_split_gguf_shard_completeness_detection(tmp_path: Path, monkeypatch) -> None:
@@ -76,16 +74,18 @@ def test_split_gguf_shard_completeness_detection(tmp_path: Path, monkeypatch) ->
     ]
 
     cfg = load_app_config().model_copy(deep=True)
+    cfg.llm.routing_mode = "hybrid"
     cfg.env = EnvConfig(
-        strata_routing_mode="hybrid",
-        local_llm_backend="strata",
+        routing_mode="hybrid",
+        local_llm_backend="ollama",
         local_model_path=str(weights_dir),
+        ollama_auto_start=False,
         gemini_api_key="AIzaFakeTestKey123",
-        gemini_fast_model="gemini-2.5-flash",
+        gemini_fast_model="gemini-3.5-flash-lite",
     )
-    client = StrataLLMClient(cfg)
-    monkeypatch.setattr(StrataLLMClient, "_http_endpoint_reachable", staticmethod(lambda _u: False))
-    # Must fall back to Gemini Flash while Strata server is offline / shard 2 is missing
+    client = OllamaLLMClient(cfg)
+    monkeypatch.setattr(OllamaLLMClient, "_http_endpoint_reachable", staticmethod(lambda _u: False))
+    # Must fall back to Gemini Flash while Ollama server is offline
     assert client._resolve_route(ModelTier.FAST)[0] == "gemini"
 
     part2 = weights_dir / "Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00002-of-00002.gguf"
@@ -98,7 +98,7 @@ def test_split_gguf_shard_completeness_detection(tmp_path: Path, monkeypatch) ->
 
 def test_extract_json_payload_handles_fences() -> None:
     raw = '```json\n{"score": 8.5, "reasoning": "Strong Python/LLM overlap."}\n```'
-    parsed = StrataLLMClient.extract_json_payload(raw)
+    parsed = OllamaLLMClient.extract_json_payload(raw)
     assert parsed["score"] == 8.5
 
 
@@ -295,3 +295,80 @@ def test_relevance_filter_stage1_rules() -> None:
     assert bad_res.passed_rules is False
     assert bad_res.accepted is False
     assert len(bad_res.rule_reasons) >= 3
+
+    # Job type toggle modes: all vs remote_only vs hybrid vs onsite
+    hybrid_job = JobPosting(
+        url="https://boards.greenhouse.io/acme/jobs/124",
+        title="Machine Learning Engineer",
+        company="Acme AI",
+        location="Islamabad (Hybrid)",
+        description="Build Python, PyTorch, Computer Vision pipelines. Hybrid 3 days in office.",
+        portal=PortalType.GREENHOUSE,
+    )
+    onsite_job = JobPosting(
+        url="https://boards.greenhouse.io/acme/jobs/125",
+        title="Machine Learning Engineer",
+        company="Acme AI",
+        location="Lahore",
+        description="Build Python, PyTorch, Computer Vision pipelines on-site in Lahore.",
+        portal=PortalType.GREENHOUSE,
+    )
+
+    # All mode accepts remote, hybrid, and allowed on-site
+    all_rules = rules.model_copy(update={"remote_only": False, "job_type_filter": "all"})
+    all_filter = RelevanceFilter(config=cfg, rules=all_rules)
+    assert all_filter.evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is True
+    assert all_filter.evaluate(job=hybrid_job, canonical=canonical, use_llm=False).accepted is True
+    assert all_filter.evaluate(job=onsite_job, canonical=canonical, use_llm=False).accepted is True
+
+    # Remote Only rejects hybrid & onsite
+    remote_rules = rules.model_copy(update={"remote_only": True, "job_type_filter": "remote_only"})
+    remote_filter = RelevanceFilter(config=cfg, rules=remote_rules)
+    assert remote_filter.evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is True
+    assert remote_filter.evaluate(job=hybrid_job, canonical=canonical, use_llm=False).accepted is False
+    assert remote_filter.evaluate(job=onsite_job, canonical=canonical, use_llm=False).accepted is False
+
+    # Hybrid mode accepts hybrid only
+    hybrid_rules = rules.model_copy(update={"remote_only": False, "job_type_filter": "hybrid"})
+    hybrid_filter = RelevanceFilter(config=cfg, rules=hybrid_rules)
+    assert hybrid_filter.evaluate(job=hybrid_job, canonical=canonical, use_llm=False).accepted is True
+    assert hybrid_filter.evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is False
+
+    # On-site mode rejects Remote-listed roles and accepts Lahore on-site
+    onsite_rules = rules.model_copy(update={"remote_only": False, "job_type_filter": "onsite"})
+    onsite_filter = RelevanceFilter(config=cfg, rules=onsite_rules)
+    assert onsite_filter.evaluate(job=onsite_job, canonical=canonical, use_llm=False).accepted is True
+    assert onsite_filter.evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is False
+
+    # Match % + reasons, experience_levels, date_posted_max_days, exclude_keywords, & unlisted toggles
+    assert good_res.match_percent >= 60
+    assert any("Skills" in r for r in good_res.match_reasons)
+
+    ex_rules = rules.model_copy(update={"exclude_keywords": ["PyTorch"], "job_type_filter": "all", "remote_only": False})
+    assert RelevanceFilter(config=cfg, rules=ex_rules).evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is False
+
+    exp_rules = rules.model_copy(update={"experience_levels": ["senior"], "job_type_filter": "all", "remote_only": False})
+    sr_job = good_job.model_copy(update={"title": "Senior Machine Learning Engineer"})
+    assert RelevanceFilter(config=cfg, rules=exp_rules).evaluate(job=sr_job, canonical=canonical, use_llm=False).accepted is True
+    assert RelevanceFilter(config=cfg, rules=exp_rules).evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is False
+
+    recency_rules = rules.model_copy(update={"date_posted_max_days": 7, "job_type_filter": "all", "remote_only": False})
+    stale_job = good_job.model_copy(update={"posted_at": "14 days ago"})
+    fresh_job = good_job.model_copy(update={"posted_at": "2 days ago"})
+    assert RelevanceFilter(config=cfg, rules=recency_rules).evaluate(job=fresh_job, canonical=canonical, use_llm=False).accepted is True
+    assert RelevanceFilter(config=cfg, rules=recency_rules).evaluate(job=stale_job, canonical=canonical, use_llm=False).accepted is False
+
+    strict_unlisted = rules.model_copy(
+        update={
+            "include_unlisted_experience": False,
+            "include_unlisted_salary": False,
+            "min_salary_usd": 50000,
+            "job_type_filter": "all",
+            "remote_only": False,
+        }
+    )
+    assert RelevanceFilter(config=cfg, rules=strict_unlisted).evaluate(job=good_job, canonical=canonical, use_llm=False).accepted is False
+    listed_job = good_job.model_copy(
+        update={"description": good_job.description + " Requires 3 years of experience.", "salary_max": 120000}
+    )
+    assert RelevanceFilter(config=cfg, rules=strict_unlisted).evaluate(job=listed_job, canonical=canonical, use_llm=False).accepted is True

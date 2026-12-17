@@ -17,16 +17,34 @@ GEMINI_KEYRING_SERVICE = "ApplyForge.Gemini"
 GEMINI_KEYRING_ACCOUNT = "default"
 
 
+def is_valid_gmail_app_password(secret: str) -> bool:
+    """Return True when `secret` matches Google's 16-letter App Password format."""
+    cleaned = "".join((secret or "").split())
+    return len(cleaned) == 16 and cleaned.isascii() and cleaned.isalpha()
+
+
 class CredentialsVault:
     """
-    Manages account credentials without storing passwords in project files:
-      - LinkedIn / Job Portals: Zero passwords stored; uses Persistent Chrome Profile.
-      - Gmail: Stores only the sender address in gitignored metadata and stores
-        the 16-char Gmail App Password encrypted in Windows Credential Manager.
+    Manages account credentials per profile without storing passwords in project files:
+      - LinkedIn / Job Portals: Zero passwords stored; uses per-profile Persistent Chrome Profile.
+      - Gmail & Gemini: Namespaced per profile in Windows Credential Manager (`ApplyForge.<profile>.*`).
     """
 
-    def __init__(self, metadata_path: str | Path = "credentials/accounts.json") -> None:
+    def __init__(
+        self,
+        metadata_path: str | Path = "credentials/accounts.json",
+        profile_id: str = "default",
+    ) -> None:
+        self.profile_id = (profile_id or "default").strip() or "default"
         self.metadata_path = resolve_path(metadata_path)
+        self.gmail_service = (
+            KEYRING_SERVICE if self.profile_id == "default" else f"ApplyForge.{self.profile_id}.Gmail"
+        )
+        self.gemini_service = (
+            GEMINI_KEYRING_SERVICE
+            if self.profile_id == "default"
+            else f"ApplyForge.{self.profile_id}.Gemini"
+        )
 
     @staticmethod
     def _get_keyring():
@@ -56,9 +74,10 @@ class CredentialsVault:
         meta = self._read_metadata()
         if meta.get("gmail_address"):
             return str(meta["gmail_address"]).strip()
-        env_addr = os.getenv("GMAIL_ADDRESS", "").strip()
-        if env_addr:
-            return env_addr
+        if self.profile_id == "default":
+            env_addr = os.getenv("GMAIL_ADDRESS", "").strip()
+            if env_addr:
+                return env_addr
         try:
             canonical = load_canonical_resume()
             email = str(canonical.personal.get("email", "")).strip()
@@ -75,11 +94,14 @@ class CredentialsVault:
         secret = "".join(app_password.split())
         if not addr or "@" not in addr:
             raise ValueError("Provide a valid Gmail address.")
-        if len(secret) < 12:
-            raise ValueError("Gmail App Password appears too short (expected 16 characters).")
+        if not is_valid_gmail_app_password(secret):
+            raise ValueError(
+                "Expected a 16-letter Google App Password (e.g. 'abcd efgh ijkl mnop'), "
+                "not your regular Gmail password. Generate one at https://myaccount.google.com/apppasswords."
+            )
 
         kr = self._get_keyring()
-        kr.set_password(KEYRING_SERVICE, addr, secret)
+        kr.set_password(self.gmail_service, addr, secret)
 
         meta = self._read_metadata()
         meta["gmail_address"] = addr
@@ -91,14 +113,16 @@ class CredentialsVault:
             return None
         try:
             kr = self._get_keyring()
-            secret = kr.get_password(KEYRING_SERVICE, addr)
+            secret = kr.get_password(self.gmail_service, addr)
             if secret:
                 return secret
         except Exception as exc:
             logger.warning("Credential Manager lookup failed: %s", exc)
 
-        env_secret = os.getenv("GMAIL_APP_PASSWORD", "").strip()
-        return "".join(env_secret.split()) if env_secret else None
+        if self.profile_id == "default":
+            env_secret = os.getenv("GMAIL_APP_PASSWORD", "").strip()
+            return "".join(env_secret.split()) if env_secret else None
+        return None
 
     def delete_gmail_app_password(self, gmail_address: str | None = None) -> bool:
         addr = (gmail_address or self.get_gmail_address()).strip()
@@ -106,7 +130,7 @@ class CredentialsVault:
         if addr:
             try:
                 kr = self._get_keyring()
-                kr.delete_password(KEYRING_SERVICE, addr)
+                kr.delete_password(self.gmail_service, addr)
                 removed = True
             except Exception:
                 pass
@@ -122,32 +146,35 @@ class CredentialsVault:
         if not secret or len(secret) < 20 or "your-gemini-api-key" in secret.lower():
             raise ValueError("Provide a valid Gemini API key.")
         kr = self._get_keyring()
-        kr.set_password(GEMINI_KEYRING_SERVICE, GEMINI_KEYRING_ACCOUNT, secret)
+        kr.set_password(self.gemini_service, GEMINI_KEYRING_ACCOUNT, secret)
 
     def get_gemini_api_key(self) -> str | None:
         try:
             kr = self._get_keyring()
-            secret = kr.get_password(GEMINI_KEYRING_SERVICE, GEMINI_KEYRING_ACCOUNT)
+            secret = kr.get_password(self.gemini_service, GEMINI_KEYRING_ACCOUNT)
             if secret:
                 return secret.strip()
         except Exception as exc:
             logger.debug("Gemini Credential Manager lookup failed: %s", exc)
-        env_secret = os.getenv("GEMINI_API_KEY", "").strip()
-        if env_secret and "your-gemini-api-key" not in env_secret.lower():
-            return env_secret
+        if self.profile_id == "default":
+            env_secret = os.getenv("GEMINI_API_KEY", "").strip()
+            if env_secret and "your-gemini-api-key" not in env_secret.lower():
+                return env_secret
         return None
 
     def delete_gemini_api_key(self) -> bool:
         try:
             kr = self._get_keyring()
-            kr.delete_password(GEMINI_KEYRING_SERVICE, GEMINI_KEYRING_ACCOUNT)
+            kr.delete_password(self.gemini_service, GEMINI_KEYRING_ACCOUNT)
             return True
         except Exception:
             return False
 
     def status(self) -> dict[str, Any]:
         addr = self.get_gmail_address()
-        has_secret = bool(self.get_gmail_app_password(addr)) if addr else False
+        secret = self.get_gmail_app_password(addr) if addr else None
+        has_secret = bool(secret)
+        format_ok = is_valid_gmail_app_password(secret or "") if has_secret else False
         has_gemini = bool(self.get_gemini_api_key())
         backend_name = "unavailable"
         try:
@@ -156,8 +183,11 @@ class CredentialsVault:
         except Exception:
             pass
         return {
+            "profile_id": self.profile_id,
+            "keyring_namespace": self.gmail_service,
             "gmail_address": addr,
             "gmail_configured": has_secret,
+            "app_password_format_ok": format_ok,
             "gemini_vault_configured": has_gemini,
             "vault_backend": backend_name,
             "linkedin_auth": "persistent_chrome_profile",

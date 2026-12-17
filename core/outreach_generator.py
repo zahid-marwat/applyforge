@@ -10,7 +10,7 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 from core.config import AppConfig, load_app_config, resolve_path
-from core.llm_client import ModelTier, StrataLLMClient
+from core.llm_client import ModelTier, OllamaLLMClient
 from core.models import ATSReport, CanonicalProject, CanonicalResume, JobPosting, OutreachDraft
 from core.pdf_generator import _slugify
 
@@ -250,10 +250,10 @@ class OutreachGenerator:
         self,
         *,
         config: AppConfig | None = None,
-        llm_client: StrataLLMClient | None = None,
+        llm_client: OllamaLLMClient | None = None,
     ) -> None:
         self.config = config or load_app_config()
-        self.llm_client = llm_client or StrataLLMClient(self.config)
+        self.llm_client = llm_client or OllamaLLMClient(self.config)
 
     @staticmethod
     def _select_best_proof(

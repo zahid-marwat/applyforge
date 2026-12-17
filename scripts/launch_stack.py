@@ -1,10 +1,11 @@
-"""Unified process supervisor for Strata (Qwen4), ApplyForge GUI, and main.py."""
+"""Unified process supervisor for Ollama (Qwen4), ApplyForge GUI, and main.py."""
 
 from __future__ import annotations
 
 import argparse
 import ctypes
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -67,7 +68,7 @@ class WindowsJobGroup:
     """
     Assigns spawned child processes to an OS-level Windows Job Object configured with
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so closing run.bat (even via the [X] button)
-    terminates Strata, GUI, and main.py process trees automatically.
+    terminates Ollama, GUI, and main.py process trees automatically.
     """
 
     def __init__(self) -> None:
@@ -116,16 +117,16 @@ def _is_port_open(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def _strata_health_ok(port: int) -> bool:
+def _ollama_health_ok(port: int) -> bool:
     try:
-        resp = httpx.get(f"http://127.0.0.1:{port}/health", timeout=1.5)
+        resp = httpx.get(f"http://127.0.0.1:{port}/api/tags", timeout=1.5)
         return resp.status_code == 200
     except Exception:
         return False
 
 
 def _stop_listener_on_port(port: int) -> None:
-    """Terminate an existing local listener on `port` when --restart-strata is requested."""
+    """Terminate an existing local listener on `port` when --restart-ollama is requested."""
     if os.name != "nt":
         return
     try:
@@ -151,35 +152,17 @@ def _stop_listener_on_port(port: int) -> None:
         pass
 
 
-def _resolve_strata_launch_cmd(port: int, profile_path: str) -> list[str] | None:
-    local_app = os.getenv("LOCALAPPDATA", "")
-    strata_direct = Path(local_app) / "Strata" / "terminal" / "current" / "bin" / "strata-direct.ps1"
-    profile = Path(profile_path) if profile_path else Path(local_app) / "Strata" / "install" / "strata-qwen4-35b-a3b-ud-iq4_xs.json"
-
-    if strata_direct.exists() and profile.exists():
-        return [
-            "powershell",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(strata_direct),
-            "serve",
-            "--profile",
-            str(profile),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ]
-
-    # Fallback to STRATA_BIN_PATH / strata on PATH
-    strata_bin = load_app_config().env.strata_bin_path or "strata"
-    if Path(strata_bin).exists() or strata_bin == "strata":
-        cmd = [strata_bin, "serve", "--host", "127.0.0.1", "--port", str(port)]
-        if profile.exists():
-            cmd.extend(["--profile", str(profile)])
-        return cmd
+def _resolve_ollama_launch_cmd() -> list[str] | None:
+    configured = (load_app_config().env.ollama_bin_path or "ollama").strip()
+    if Path(configured).exists():
+        return [str(Path(configured)), "serve"]
+    found = shutil.which(configured)
+    if found:
+        return [found, "serve"]
+    if os.name == "nt":
+        win_default = Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+        if win_default.exists():
+            return [str(win_default), "serve"]
     return None
 
 
@@ -230,16 +213,16 @@ def _spawn_managed(
 def run_stack(
     *,
     gui_port: int = 8765,
-    strata_port: int | None = None,
+    ollama_port: int | None = None,
     main_mode: str = "scan",
     no_browser: bool = False,
     no_tls: bool = False,
-    restart_strata: bool = False,
-    skip_strata: bool = False,
-    wait_strata_sec: float = 120.0,
+    restart_ollama: bool = False,
+    skip_ollama: bool = False,
+    wait_ollama_sec: float = 30.0,
 ) -> int:
     cfg = load_app_config()
-    eff_strata_port = strata_port or cfg.env.strata_port or 8095
+    eff_ollama_port = ollama_port or cfg.env.ollama_port or 11434
     stop_event = threading.Event()
     job_group = WindowsJobGroup()
     children: list[tuple[str, subprocess.Popen[str]]] = []
@@ -303,33 +286,38 @@ def run_stack(
         if no_tls:
             base_env["APPLYFORGE_GUI_NO_TLS"] = "1"
 
-        # 1. Start Strata on configured port (or adopt/restart existing)
-        if skip_strata:
-            print("[STRATA] Skipped (--skip-strata).", flush=True)
-        elif restart_strata and _is_port_open("127.0.0.1", eff_strata_port):
-            print(f"[STRATA] Restarting existing listener on port {eff_strata_port}...", flush=True)
-            _stop_listener_on_port(eff_strata_port)
+        # 1. Start Ollama on configured port (or adopt/restart existing)
+        if skip_ollama:
+            print("[OLLAMA] Skipped (--skip-ollama).", flush=True)
+        elif restart_ollama and _is_port_open("127.0.0.1", eff_ollama_port):
+            print(f"[OLLAMA] Restarting existing listener on port {eff_ollama_port}...", flush=True)
+            _stop_listener_on_port(eff_ollama_port)
 
-        if not skip_strata and _strata_health_ok(eff_strata_port):
+        if not skip_ollama and _ollama_health_ok(eff_ollama_port):
             print(
-                f"[STRATA] Already running at http://127.0.0.1:{eff_strata_port}/v1 "
-                "(pass --restart-strata to let run.bat manage and close it).",
+                f"[OLLAMA] Already running at http://127.0.0.1:{eff_ollama_port}/v1 "
+                "(pass --restart-ollama to let run.bat manage and close it).",
                 flush=True,
             )
-        elif not skip_strata:
-            strata_cmd = _resolve_strata_launch_cmd(eff_strata_port, cfg.env.strata_profile_path)
-            if strata_cmd:
-                print(f"[STRATA] Starting local Qwen4 server on http://127.0.0.1:{eff_strata_port}/v1 ...", flush=True)
-                strata_proc = _spawn_managed(
-                    name="STRATA",
-                    cmd=strata_cmd,
+        elif not skip_ollama:
+            ollama_cmd = _resolve_ollama_launch_cmd()
+            if ollama_cmd:
+                ollama_env = base_env.copy()
+                ollama_env["OLLAMA_HOST"] = f"127.0.0.1:{eff_ollama_port}"
+                print(
+                    f"[OLLAMA] Starting local Ollama server ({cfg.env.local_llm_model}) on http://127.0.0.1:{eff_ollama_port}/v1 ...",
+                    flush=True,
+                )
+                ollama_proc = _spawn_managed(
+                    name="OLLAMA",
+                    cmd=ollama_cmd,
                     job_group=job_group,
-                    env=base_env,
+                    env=ollama_env,
                     stop_event=stop_event,
                 )
-                children.append(("STRATA", strata_proc))
+                children.append(("OLLAMA", ollama_proc))
             else:
-                print("[STRATA] Strata binary/profile not found; GUI & main will use Gemini/fallback.", flush=True)
+                print("[OLLAMA] Ollama binary not found; GUI & main will use Gemini/fallback.", flush=True)
 
         # 2. Start ApplyForge Web Control Center (gui.py)
         gui_cmd = [sys.executable, str(ROOT / "gui.py")]
@@ -344,17 +332,17 @@ def run_stack(
         )
         children.append(("GUI", gui_proc))
 
-        # Wait for Strata only if main_mode requires LLM inference (tailor/apply/full)
-        if main_mode.lower() not in {"scan", "status", "none"} and any(n == "STRATA" for n, _ in children):
-            wait_deadline = time.monotonic() + max(0.0, wait_strata_sec)
+        # Wait briefly for Ollama if main_mode requires LLM inference (tailor/apply/full)
+        if main_mode.lower() not in {"scan", "status", "none"} and any(n == "OLLAMA" for n, _ in children):
+            wait_deadline = time.monotonic() + max(0.0, wait_ollama_sec)
             while not stop_event.is_set() and time.monotonic() < wait_deadline:
-                if _strata_health_ok(eff_strata_port):
-                    print(f"[STRATA] Ready at http://127.0.0.1:{eff_strata_port}/v1", flush=True)
+                if _ollama_health_ok(eff_ollama_port):
+                    print(f"[OLLAMA] Ready at http://127.0.0.1:{eff_ollama_port}/v1", flush=True)
                     break
-                strata_p = next(p for n, p in children if n == "STRATA")
-                if strata_p.poll() is not None:
+                ollama_p = next(p for n, p in children if n == "OLLAMA")
+                if ollama_p.poll() is not None:
                     break
-                time.sleep(1.0)
+                time.sleep(0.5)
 
         # 3. Run main.py initial pipeline step (unless --main-mode none)
         main_proc: subprocess.Popen[str] | None = None
@@ -412,7 +400,7 @@ def run_stack(
                 main_reported = True
                 print(
                     f"[MAIN] Initial main.py run finished (exit {main_proc.returncode}). "
-                    "GUI & Strata remain active.",
+                    "GUI & Ollama remain active.",
                     flush=True,
                 )
             if gui_proc.poll() is not None:
@@ -427,10 +415,10 @@ def run_stack(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Launch Strata (Qwen4), ApplyForge GUI, and main.py together under one managed job."
+        description="Launch Ollama (Qwen4), ApplyForge GUI, and main.py together under one managed job."
     )
     parser.add_argument("--gui-port", type=int, default=8765)
-    parser.add_argument("--strata-port", type=int, default=None)
+    parser.add_argument("--ollama-port", type=int, default=None)
     parser.add_argument(
         "--main-mode",
         default="scan",
@@ -439,21 +427,21 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--no-tls", action="store_true", help="Serve plain HTTP locally instead of HTTPS/WSS.")
     parser.add_argument(
-        "--restart-strata",
+        "--restart-ollama",
         action="store_true",
-        help="If Strata is already running on its port, restart it so run.bat owns and closes it.",
+        help="If Ollama is already running on its port, restart it so run.bat owns and closes it.",
     )
-    parser.add_argument("--skip-strata", action="store_true", help="Skip launching Strata server.")
+    parser.add_argument("--skip-ollama", action="store_true", help="Skip launching Ollama server.")
     args = parser.parse_args()
     raise SystemExit(
         run_stack(
             gui_port=args.gui_port,
-            strata_port=args.strata_port,
+            ollama_port=args.ollama_port,
             main_mode=args.main_mode,
             no_browser=args.no_browser,
             no_tls=args.no_tls,
-            restart_strata=args.restart_strata,
-            skip_strata=args.skip_strata,
+            restart_ollama=args.restart_ollama,
+            skip_ollama=args.skip_ollama,
         )
     )
 

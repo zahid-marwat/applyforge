@@ -25,6 +25,32 @@ class PortalType(str, Enum):
     WEWORKREMOTELY = "weworkremotely"
     WELLFOUND = "wellfound"
     GLASSDOOR = "glassdoor"
+    WORKINGNOMADS = "workingnomads"
+    CAREERS_PAGE = "careers_page"
+    XING = "xing"
+    SNAPHUNT = "snaphunt"
+    TURING = "turing"
+    MICRO1 = "micro1"
+    # Open / Tech ATS platforms
+    TEAMTAILOR = "teamtailor"
+    RECRUITEE = "recruitee"
+    PINPOINT = "pinpoint"
+    COMEET = "comeet"
+    RIPPLING = "rippling"
+    DOVER = "dover"
+    JAZZHR = "jazzhr"
+    ZOHORECRUIT = "zoho_recruit"
+    GEM = "gem"
+    # Enterprise ATS & Major Boards
+    ORACLECLOUD = "oraclecloud"
+    ICIMS = "icims"
+    TALEO = "taleo"
+    EIGHTFOLD = "eightfold"
+    PHENOM = "phenom"
+    DARWINBOX = "darwinbox"
+    NAUKRI = "naukri"
+    INSTAHYRE = "instahyre"
+    AMAZON_JOBS = "amazon_jobs"
     GENERIC = "generic"
 
 
@@ -84,6 +110,8 @@ class RelevanceResult(BaseModel):
     llm_score: float = 0.0
     llm_reasoning: str = ""
     accepted: bool = False
+    match_percent: int = 0
+    match_reasons: list[str] = Field(default_factory=list)
 
 
 class CanonicalBullet(BaseModel):

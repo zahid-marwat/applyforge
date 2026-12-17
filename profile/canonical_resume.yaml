@@ -267,7 +267,7 @@ skills:
 # -----------------------------------------------------------------------------
 projects:
   - name: "ApplyForge — Autonomous Job Application Agent"
-    summary: "Built a fact-checked AI job application agent that discovers roles, scores ATS keywords, generates tailored PDF resumes via local Qwen4 (Strata) and Gemini LLMs, auto-fills portals with Playwright, and logs telemetry to SQLite and Google Sheets."
+    summary: "Built a fact-checked AI job application agent that discovers roles, scores ATS keywords, generates tailored PDF resumes via local Qwen4 (Ollama) and Gemini LLMs, auto-fills portals with Playwright, and logs telemetry to SQLite and Google Sheets."
     tools: ["Python", "Playwright", "Pydantic", "Ollama", "Gemini API", "Google Sheets API"]
     url: "https://github.com/zahid-marwat/applyforge"
     exclude_from_applications: true

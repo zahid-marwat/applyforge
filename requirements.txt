@@ -21,7 +21,7 @@ keyring>=25.0.0
 google-genai>=0.3.0
 python-docx>=1.1.0
 
-# Optional: Direct Safetensors checkpoints loading (when not using Strata server)
+# Optional: Direct Safetensors checkpoints loading (when not using Ollama server)
 # transformers>=4.44.0
 # torch>=2.3.0
 # accelerate>=0.30.0

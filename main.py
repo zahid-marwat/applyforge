@@ -25,7 +25,7 @@ from automation.portal_adapters import get_adapter_for_portal
 from core.ats_scorer import ATSScorer
 from core.config import load_app_config, load_canonical_resume, load_filter_rules
 from core.job_discovery import JobDiscoveryService
-from core.llm_client import StrataLLMClient
+from core.llm_client import OllamaLLMClient
 from core.models import ApplicationRecord, ApplicationStatus, JobPosting
 from core.outreach_generator import OutreachGenerator
 from core.pdf_generator import PDFGenerator
@@ -77,6 +77,9 @@ def _run_scan(
         [discovery.fetch_job_from_url(url)] if url else discovery.scan_all()
     )
     accepted: list[tuple[JobPosting, float, str]] = []
+    from core.scanned_store import build_scanned_review_item, upsert_scanned_jobs
+
+    review_entries: list[dict] = []
 
     for job in candidates:
         if job is None or not job.url:
@@ -89,19 +92,27 @@ def _run_scan(
         status = ApplicationStatus.DISCOVERED if rel.accepted else ApplicationStatus.FILTERED_OUT
         note = rel.llm_reasoning if rel.passed_rules else "; ".join(rel.rule_reasons)
 
-        tracker.upsert_record(
-            ApplicationRecord(
-                url=job.url,
-                normalized_url=job.normalized_url,
-                requisition_id=job.requisition_id,
-                company_role_hash=job.company_role_hash,
-                company=job.company,
-                title=job.title,
-                portal=job.portal.value,
-                location=job.location,
-                status=status,
-                llm_fit_score=rel.llm_score,
-                notes=note,
+        rec = ApplicationRecord(
+            url=job.url,
+            normalized_url=job.normalized_url,
+            requisition_id=job.requisition_id,
+            company_role_hash=job.company_role_hash,
+            company=job.company,
+            title=job.title,
+            portal=job.portal.value,
+            location=job.location,
+            status=status,
+            llm_fit_score=rel.llm_score,
+            notes=note,
+        )
+        tracker.upsert_record(rec)
+        review_entries.append(
+            build_scanned_review_item(
+                job=job,
+                record=rec,
+                passed_rules=rel.passed_rules,
+                match_percent=rel.match_percent,
+                match_reasons=rel.match_reasons,
             )
         )
         if rel.accepted:
@@ -113,6 +124,9 @@ def _run_scan(
             console.print(
                 f"[yellow]FILTERED[/yellow] ({rel.llm_score:.1f}/10) {job.title} @ {job.company} — {note}"
             )
+
+    if review_entries:
+        upsert_scanned_jobs(discovery.config.profile_id, review_entries)
 
     return accepted
 
@@ -185,7 +199,7 @@ def _run_apply(
     session: BrowserSessionManager,
     tracker: ApplicationTracker,
     canonical,
-    llm_client: StrataLLMClient,
+    llm_client: OllamaLLMClient,
     execution_mode: str,
 ) -> None:
     """Fill portal forms via persistent Chrome profile under rate-cap & review-each safeguards."""
@@ -263,14 +277,21 @@ def run(
     url: Optional[str] = None,
     review: bool = True,
     no_llm_scan: bool = False,
+    profile: Optional[str] = None,
 ) -> None:
     """Run ApplyForge job discovery, ATS tailoring, and portal application workflows."""
-    cfg = load_app_config()
+    if profile:
+        import os
+
+        os.environ["APPLYFORGE_PROFILE"] = profile
+    if hasattr(load_app_config, "cache_clear"):
+        load_app_config.cache_clear()
+    cfg = load_app_config(profile_id=profile)
     _configure_logging(cfg.env.log_level)
 
     canonical = load_canonical_resume()
     rules = load_filter_rules()
-    llm_client = StrataLLMClient(cfg)
+    llm_client = OllamaLLMClient(cfg)
     tracker = ApplicationTracker(cfg)
     discovery = JobDiscoveryService(cfg)
     relevance = RelevanceFilter(config=cfg, rules=rules, llm_client=llm_client)
@@ -474,8 +495,11 @@ if cli is not None:
         no_llm_scan: bool = typer.Option(
             False, "--no-llm-scan", help="Use Stage 1 deterministic filters only during scan."
         ),
+        profile: Optional[str] = typer.Option(
+            None, "--profile", help="Run using a specific isolated profile slug (default reads active profile)."
+        ),
     ) -> None:
-        run(mode=mode, url=url, review=review, no_llm_scan=no_llm_scan)
+        run(mode=mode, url=url, review=review, no_llm_scan=no_llm_scan, profile=profile)
 
 
 def _argparse_main() -> None:
@@ -497,8 +521,9 @@ def _argparse_main() -> None:
     group.add_argument("--review", dest="review", action="store_true", default=True)
     group.add_argument("--auto-submit", dest="review", action="store_false")
     parser.add_argument("--no-llm-scan", action="store_true", default=False)
+    parser.add_argument("--profile", default=None)
     args = parser.parse_args()
-    run(mode=args.mode, url=args.url, review=args.review, no_llm_scan=args.no_llm_scan)
+    run(mode=args.mode, url=args.url, review=args.review, no_llm_scan=args.no_llm_scan, profile=args.profile)
 
 
 if __name__ == "__main__":

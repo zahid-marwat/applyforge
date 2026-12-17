@@ -1,89 +1,76 @@
-# =============================================================================
-# ApplyForge Job Filtering Rules (Stage 1: Fast Rule-Based Gate)
-# Tuned for Zahid Ullah Khan (ML Engineer / Data Analyst / Technical Lead / InfoSec)
-# =============================================================================
-
-# Whitelist / Target Titles (at least one must match if non-empty)
 title_whitelist:
-  - "Machine Learning"
-  - "AI Engineer"
-  - "Computer Vision"
-  - "Data Analyst"
-  - "Data Scientist"
-  - "ML Engineer"
-  - "Technical Lead"
-  - "Team Lead"
-  - "Information Security"
-  - "Cybersecurity"
-  - "Analytics Engineer"
-  - "GIS"
-  - "Electrical Engineer"
-
-# Title Blacklist (immediate rejection, case-insensitive)
+- Machine Learning
+- AI Engineer
+- Computer Vision
+- Data Analyst
+- Data Scientist
+- ML Engineer
+- Technical Lead
+- Team Lead
+- Information Security
+- Cybersecurity
+- Analytics Engineer
+- GIS
+- Electrical Engineer
 title_blacklist:
-  - "Intern"
-  - "Internship"
-  - "Sales"
-  - "Recruiter"
-  - "Account Executive"
-  - "Unpaid"
-  - "Marketing"
-  - "Customer Support"
-
-# Company Blacklist (avoid applying to specific employers or agencies)
+- Intern
+- Internship
+- Sales
+- Recruiter
+- Account Executive
+- Unpaid
+- Marketing
+- Customer Support
 company_blacklist:
-  - "Crossover"
-  - "CyberCoders"
-  - "Robert Half"
-  - "Revature"
-
-# Company Whitelist (if non-empty, prioritize; set require_company_whitelist: true to restrict strictly)
+- Crossover
+- CyberCoders
+- Robert Half
+- Revature
 require_company_whitelist: false
 company_whitelist: []
-
-# Required / Preferred JD Keywords
-keyword_whitelist:                # At least `min_keyword_matches` must appear in JD
-  - "Python"
-  - "PyTorch"
-  - "Machine Learning"
-  - "Computer Vision"
-  - "SQL"
-  - "Pandas"
-  - "Power BI"
-  - "Tableau"
-  - "BigQuery"
-  - "ArcGIS"
-  - "Data Analysis"
-  - "Cybersecurity"
-  - "Linux"
-  - "React"
+keyword_whitelist:
+- Python
+- PyTorch
+- Machine Learning
+- Computer Vision
+- SQL
+- Pandas
+- Power BI
+- Tableau
+- BigQuery
+- ArcGIS
+- Data Analysis
+- Cybersecurity
+- Linux
+- React
 min_keyword_matches: 1
-
-# Dealbreaker JD Keywords (immediate rejection)
 keyword_blacklist:
-  - "TS/SCI"
-  - "Active Top Secret"
-  - "Polygraph Required"
-  - "Unpaid"
-  - "Commission Only"
-
-# Work Arrangement & Compensation Filters
+- TS/SCI
+- Active Top Secret
+- Polygraph Required
+- Unpaid
+- Commission Only
 locations_allowed:
-  - "Remote"
-  - "Worldwide"
-  - "Anywhere"
-  - "Pakistan"
-  - "Islamabad"
-  - "Lahore"
-  - "Karachi"
-  - "Hybrid"
-  - "Dubai"
-  - "UAE"
-  - "Europe"
-  - "United Kingdom"
-  - "United States"
-  - "Global"
-
-remote_only: false
-min_salary_usd: 0                 # Set > 0 to enforce a USD salary floor when parsed
-max_years_experience_required: 8  # Reject roles requiring > N years if parsed
+- Remote
+- Worldwide
+- Anywhere
+- Pakistan
+- Islamabad
+- Lahore
+- Karachi
+- Hybrid
+- Dubai
+- UAE
+- Europe
+- United Kingdom
+- United States
+- Global
+job_type_filter: remote_only
+remote_only: true
+experience_levels: []
+date_posted_max_days: 0
+exclude_keywords: []
+include_unlisted_experience: true
+include_unlisted_salary: true
+min_salary_usd: 0
+max_years_experience_required: 8

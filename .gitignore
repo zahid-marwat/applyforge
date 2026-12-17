@@ -21,8 +21,9 @@ credentials/*
 service_account*.json
 token*.json
 
-# Personal Profile Documents
+# Personal Profile Documents & Isolated Profiles
 profile/sample profile docs/
+profiles/
 
 # Runtime State, Browser Sessions, TLS Certs & Pairing Tokens
 data/*.db
@@ -47,7 +48,7 @@ output/*.csv
 output/*.docx
 logs/
 
-# Local Model Weights (Qwen4 / Strata)
+# Local Model Weights (Qwen4 / GGUF)
 models/**/*.gguf
 models/**/*.safetensors
 models/**/*.bin

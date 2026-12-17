@@ -8,8 +8,9 @@ import random
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterator
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
@@ -108,10 +109,15 @@ class LinkedInActionLedger:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_table()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_table(self) -> None:
         with self._connect() as conn:

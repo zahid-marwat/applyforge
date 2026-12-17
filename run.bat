@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title ApplyForge Full Stack (Strata + GUI + Main)
+title ApplyForge Full Stack (Ollama + GUI + Main)
 cd /d "%~dp0"
 
 set "PYTHON_EXE="
@@ -25,7 +25,7 @@ if not defined PYTHON_EXE (
     exit /b 1
 )
 
-echo Launching ApplyForge (Strata + GUI + Main^) using: %PYTHON_EXE%
+echo Launching ApplyForge (Ollama + GUI + Main^) using: %PYTHON_EXE%
 echo Closing this window [X] or pressing Ctrl+C stops all launched processes.
 echo.
 

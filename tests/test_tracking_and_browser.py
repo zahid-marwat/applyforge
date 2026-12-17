@@ -159,6 +159,14 @@ def test_expanded_recruiting_platforms_detection_adapters_and_parsers(monkeypatc
     assert detect_portal("https://weworkremotely.com/remote-jobs/acme-ml") == PortalType.WEWORKREMOTELY
     assert detect_portal("https://wellfound.com/jobs/12345") == PortalType.WELLFOUND
     assert detect_portal("https://www.glassdoor.com/job-listing/123") == PortalType.GLASSDOOR
+    assert detect_portal("https://my.greenhouse.io/jobs?salary=more_than_40k") == PortalType.GREENHOUSE
+    assert detect_portal("https://www.smartr.me/home?ftux=true") == PortalType.SMARTRECRUITERS
+    assert detect_portal("https://www.workingnomads.com/jobs/it-service-specialist-mural") == PortalType.WORKINGNOMADS
+    assert detect_portal("https://taraki-search.careers-page.com/") == PortalType.CAREERS_PAGE
+    assert detect_portal("https://www.xing.com/jobs/search?keywords=python") == PortalType.XING
+    assert detect_portal("https://snaphunt.com/candidateDashboard") == PortalType.SNAPHUNT
+    assert detect_portal("https://work.turing.com/jobs") == PortalType.TURING
+    assert detect_portal("https://refer.micro1.ai/m/refer/xyz") == PortalType.MICRO1
 
     assert ADAPTER_MAP[PortalType.ASHBY] is AshbyAdapter
     assert ADAPTER_MAP[PortalType.WORKABLE] is WorkableAdapter
@@ -193,6 +201,18 @@ def test_expanded_recruiting_platforms_detection_adapters_and_parsers(monkeypatc
         if "weworkremotely.com" in url:
             rss = "<rss><channel><item><title>WWRCo: ML Lead</title><link>https://weworkremotely.com/remote-jobs/1</link><description>Python</description></item></channel></rss>"
             return _FakeResp(text=rss)
+        if "workingnomads.com/api/exposed_jobs" in url:
+            return _FakeResp([
+                {"url": "https://www.workingnomads.com/jobs/ml-dev", "title": "ML Python Engineer", "company_name": "NomadAI", "category_name": "Development", "tags": "python,ai", "location": "Remote", "description": "<p>Python ML</p>", "pub_date": "2026-06-01"},
+                {"url": "https://www.workingnomads.com/jobs/writer", "title": "Content Writer", "company_name": "OtherCo", "category_name": "Writing", "tags": "copywriting", "location": "Remote", "description": "<p>Blog posts</p>"},
+            ])
+        if "api.manatal.com/open/v3/career-page/taraki-search/jobs" in url:
+            return _FakeResp({
+                "count": 1,
+                "results": [
+                    {"id": 901, "hash": "abc123", "position_name": "AI Engineer", "description": "<p>Build LLM agents</p>", "location_display": "Remote", "is_remote": True}
+                ],
+            })
         raise AssertionError(f"Unexpected URL {url}")
 
     import core.job_discovery as jd_mod
@@ -206,6 +226,90 @@ def test_expanded_recruiting_platforms_detection_adapters_and_parsers(monkeypatc
     assert len(svc.fetch_remoteok(["python"])) == 1
     assert len(svc.fetch_remotive("python")) == 1
     assert len(svc.fetch_weworkremotely_rss("https://weworkremotely.com/categories/remote-programming-jobs.rss")) == 1
+    wn_jobs = svc.fetch_workingnomads(["python"])
+    assert len(wn_jobs) == 1 and wn_jobs[0].portal == PortalType.WORKINGNOMADS
+    manatal_jobs = svc.fetch_manatal_career_page("https://taraki-search.careers-page.com/")
+    assert len(manatal_jobs) == 1 and manatal_jobs[0].portal == PortalType.CAREERS_PAGE
+    assert manatal_jobs[0].url == "https://taraki-search.careers-page.com/jobs/abc123"
+
+    # Verify round-robin interleaving across multiple sources under max_jobs cap
+    svc.config.discovery.enabled_sources = ["ashby", "remoteok", "workingnomads"]
+    svc.config.discovery.ashby_boards = ["openai"]
+    svc.config.discovery.remoteok_tags = ["python"]
+    svc.config.discovery.workingnomads_keywords = ["python"]
+    mixed = svc.scan_all(max_jobs=3)
+    assert len(mixed) == 3
+    assert {j.portal for j in mixed} == {PortalType.ASHBY, PortalType.REMOTEOK, PortalType.WORKINGNOMADS}
+
+
+def test_nexthire_open_ats_fetchers_and_enterprise_portal_detection(monkeypatch) -> None:
+    # Open tech ATS + enterprise portal detection
+    assert detect_portal("https://acme.teamtailor.com/jobs/1") == PortalType.TEAMTAILOR
+    assert detect_portal("https://acme.recruitee.com/o/ml-eng") == PortalType.RECRUITEE
+    assert detect_portal("https://acme.pinpointhq.com/postings/1") == PortalType.PINPOINT
+    assert detect_portal("https://www.comeet.com/jobs/acme/123") == PortalType.COMEET
+    assert detect_portal("https://ats.rippling.com/acme/jobs/123") == PortalType.RIPPLING
+    assert detect_portal("https://app.dover.com/jobs/acme") == PortalType.DOVER
+    assert detect_portal("https://acme.applytojob.com/apply/abc") == PortalType.JAZZHR
+    assert detect_portal("https://acme.zohorecruit.com/jobs/Careers") == PortalType.ZOHORECRUIT
+    assert detect_portal("https://jobs.gem.com/acme/am-123") == PortalType.GEM
+    assert detect_portal("https://fa-eu.oraclecloud.com/hcmUI/CandidateExperience") == PortalType.ORACLECLOUD
+    assert detect_portal("https://careers-acme.icims.com/jobs/101/job") == PortalType.ICIMS
+    assert detect_portal("https://acme.taleo.net/careersection/ex/jobdetail.ftl") == PortalType.TALEO
+    assert detect_portal("https://acme.eightfold.ai/careers") == PortalType.EIGHTFOLD
+    assert detect_portal("https://cdn.phenompeople.com/CareerConnect/ACME") == PortalType.PHENOM
+    assert detect_portal("https://acme.darwinbox.in/ms/candidate/careers") == PortalType.DARWINBOX
+    assert detect_portal("https://www.naukri.com/job-listings-123") == PortalType.NAUKRI
+    assert detect_portal("https://www.instahyre.com/job-123") == PortalType.INSTAHYRE
+    assert detect_portal("https://www.amazon.jobs/en/jobs/12345") == PortalType.AMAZON_JOBS
+
+    class _FakeResp:
+        def __init__(self, payload=None, text=""):
+            self._payload = payload
+            self.text = text
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    jsonld_html = (
+        '<script type="application/ld+json">'
+        '{"@type":"JobPosting","title":"AI Systems Engineer","url":"/apply/role-1",'
+        '"hiringOrganization":{"name":"HostedCo"},"jobLocationType":"TELECOMMUTE",'
+        '"description":"<p>Python and PyTorch</p>","datePosted":"2026-12-10"}'
+        "</script>"
+    )
+
+    def fake_get(url, **_kwargs):
+        if "teamtailor.com/jobs.rss" in url:
+            return _FakeResp(text="<rss><channel><item><title>ML Eng</title><link>https://acme.teamtailor.com/jobs/1</link><description>Python</description></item></channel></rss>")
+        if "recruitee.com/api/offers" in url:
+            return _FakeResp({"offers": [{"id": 11, "title": "CV Engineer", "careers_url": "https://acme.recruitee.com/o/cv", "remote": True, "description": "<p>PyTorch</p>"}]})
+        if "pinpointhq.com/postings.json" in url:
+            return _FakeResp({"data": [{"id": 22, "title": "Data Lead", "url": "https://acme.pinpointhq.com/postings/22", "workplace_type": "remote", "description": "<p>SQL</p>"}]})
+        if "comeet.co/careers-api" in url:
+            return _FakeResp([{"uid": "c1", "name": "Applied Scientist", "url_active_page": "https://comeet.com/jobs/c1", "location": {"is_remote": True}, "details": [{"value": "<p>ML</p>"}]}])
+        if "app.jazz.co/feeds/export/jobs" in url:
+            return _FakeResp(text="<jobs><job><id>j1</id><title>Python Dev</title><url>https://acme.applytojob.com/apply/j1</url><remote>true</remote><description>Python</description></job></jobs>")
+        if any(h in url for h in ("ats.rippling.com", "app.dover.com", "zohorecruit", "jobs.gem.com")):
+            return _FakeResp(text=jsonld_html)
+        raise AssertionError(f"Unexpected URL {url}")
+
+    import core.job_discovery as jd_mod
+    monkeypatch.setattr(jd_mod.httpx, "get", fake_get)
+
+    svc = JobDiscoveryService()
+    assert svc.fetch_teamtailor_board("acme")[0].portal == PortalType.TEAMTAILOR
+    assert svc.fetch_recruitee_company("acme")[0].portal == PortalType.RECRUITEE
+    assert svc.fetch_pinpoint_company("acme")[0].portal == PortalType.PINPOINT
+    assert svc.fetch_comeet_company({"uid": "U1", "token": "T1"})[0].portal == PortalType.COMEET
+    assert svc.fetch_rippling_board("acme")[0].portal == PortalType.RIPPLING
+    assert svc.fetch_dover_board("acme")[0].portal == PortalType.DOVER
+    assert svc.fetch_jazzhr_board("acme")[0].portal == PortalType.JAZZHR
+    assert svc.fetch_zoho_recruit_board("https://acme.zohorecruit.com/jobs/Careers")[0].portal == PortalType.ZOHORECRUIT
+    assert svc.fetch_gem_board("acme")[0].portal == PortalType.GEM
 
 
 def test_linkedin_antibot_guard_caps_uniqueness_and_checkpoint(tmp_path: Path) -> None:
@@ -366,11 +470,11 @@ def test_windows_job_group_and_stack_launcher() -> None:
             str(root / "scripts" / "launch_stack.py"),
             "--gui-port",
             str(gui_port),
-            "--strata-port",
-            "8095",
+            "--ollama-port",
+            "11434",
             "--main-mode",
             "status",
-            "--skip-strata",
+            "--skip-ollama",
             "--no-browser",
             "--no-tls",
         ],

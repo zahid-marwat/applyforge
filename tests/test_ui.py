@@ -11,7 +11,7 @@ from core.ats_scorer import ATSScorer
 from core.config import load_app_config, load_canonical_resume, load_filter_rules
 from core.credentials_vault import CredentialsVault
 from core.job_discovery import JobDiscoveryService
-from core.llm_client import StrataLLMClient
+from core.llm_client import OllamaLLMClient
 from core.outreach_generator import OutreachGenerator
 from core.pdf_generator import PDFGenerator
 from core.relevance_filter import RelevanceFilter
@@ -32,16 +32,17 @@ def _setup_isolated_ui(tmp_path: Path, monkeypatch):
     cfg.remote_access.key_file = str(tmp_path / "certs" / "applyforge.key")
     cfg.tracking.enable_google_sheets = False
     cfg.discovery.enabled_sources = ["url_queue"]
-    # Clear Gemini & Strata so LLM fallback path is deterministically tested without network waits
+    # Clear Gemini & Ollama so LLM fallback path is deterministically tested without network waits
     cfg.env.gemini_api_key = ""
     cfg.env.local_llm_base_url = "http://127.0.0.1:59999/v1"
     cfg.env.llm_base_url = "http://127.0.0.1:59999/v1"
+    cfg.env.ollama_auto_start = False
     cfg.llm.timeout_seconds = 1
 
     def fake_build_services():
         canonical = load_canonical_resume()
         rules = load_filter_rules()
-        llm_client = StrataLLMClient(cfg)
+        llm_client = OllamaLLMClient(cfg)
         tracker = ApplicationTracker(cfg)
         discovery = JobDiscoveryService(cfg)
         relevance = RelevanceFilter(config=cfg, rules=rules, llm_client=llm_client)
@@ -92,7 +93,7 @@ def test_all_ui_buttons_and_endpoints(tmp_path: Path, monkeypatch) -> None:
         "pushControl(",
         "toggleSource(",
         "runPortalApply(",
-        "startStrata()",
+        "startOllama()",
         "Function Toggles",
         "toggleQueueKeep(",
         "removeFromQueue(",
@@ -104,6 +105,29 @@ def test_all_ui_buttons_and_endpoints(tmp_path: Path, monkeypatch) -> None:
         "connectRemoteSocket()",
         "loadRemoteInfo()",
         "rotateRemoteToken()",
+        "switchProfile(",
+        "createNewProfile()",
+        "loadProfiles()",
+        "loadScannedJobs()",
+        "scannedReviewList",
+        "tailorEmailDeliveryToggle",
+        "queueEmailDeliveryToggle",
+        "sendTailoredCardEmail(",
+        "sendAllReadyTailoredMails()",
+        "openOutreachFromTracker(",
+        "filterSettingsCategory(",
+        "openSettingsCategory(",
+        "filterSettingsSearch()",
+        "setSourcePreset(",
+        "cat-ai",
+        "cat-discovery",
+        "cat-apply",
+        "cat-email",
+        "cat-linkedin",
+        "cat-tracking",
+        "cat-yaml",
+        "scanQuickFilterDrawer",
+        "scanActiveFiltersSummary",
     ):
         assert expected in home.text
 
@@ -195,6 +219,46 @@ def test_all_ui_buttons_and_endpoints(tmp_path: Path, monkeypatch) -> None:
     scan_dup = client.post("/api/scan?use_llm=false")
     assert scan_dup.status_code == 200
     assert scan_dup.json()["duplicates_skipped"] == 2
+
+    # 5b. Persistent Scanned Jobs Review List (filter, queue, skip, bulk clear)
+    rev_all = client.get("/api/scanned-jobs")
+    assert rev_all.status_code == 200
+    assert rev_all.json()["counts"]["total"] == 2
+    assert rev_all.json()["counts"]["accepted"] == 1
+    assert rev_all.json()["counts"]["filtered_out"] == 1
+
+    rev_acc = client.get("/api/scanned-jobs?status_filter=accepted")
+    assert rev_acc.status_code == 200
+    assert len(rev_acc.json()["items"]) == 1
+    assert rev_acc.json()["items"][0]["company"] == "Gamma AI"
+    assert "PyTorch" in rev_acc.json()["items"][0]["description"]
+
+    skip_res = client.post(
+        "/api/scanned-jobs/review",
+        json={"url": "https://boards.greenhouse.io/acme/jobs/101", "action": "skip"},
+    )
+    assert skip_res.status_code == 200
+    assert skip_res.json()["counts"]["skipped"] == 1
+
+    queue_acc = client.post("/api/scanned-jobs/bulk", json={"action": "queue_all_accepted"})
+    assert queue_acc.status_code == 200
+    assert queue_acc.json()["counts"]["queued"] == 1
+
+    clr_flt = client.post("/api/scanned-jobs/bulk", json={"action": "clear_filtered"})
+    assert clr_flt.status_code == 200
+    assert clr_flt.json()["counts"]["total"] == 1
+
+    # 5c. Host safeguards (Lever/Amazon/Darwinbox) & LinkedIn stale >7d 'Likely Closed' badge
+    from core.scanned_store import evaluate_job_advisories
+    lever_adv = evaluate_job_advisories(portal="lever", url="https://jobs.lever.co/acme/1")
+    assert "Manual Click" in lever_adv["safeguard_badge"]
+    amz_adv = evaluate_job_advisories(portal="amazon_jobs", url="https://www.amazon.jobs/en/jobs/1")
+    assert "Sign-In" in amz_adv["safeguard_badge"]
+    dbx_adv = evaluate_job_advisories(portal="darwinbox", url="https://acme.darwinbox.in/ms/candidate")
+    assert "Bot Protection" in dbx_adv["safeguard_badge"]
+    li_stale = evaluate_job_advisories(portal="linkedin", url="https://linkedin.com/jobs/view/1", posted_at="14 days ago")
+    assert li_stale["likely_closed"] is True
+    assert "Likely Closed" in li_stale["stale_badge"]
 
     # 6. Applications Tracker list + filter + status dropdown update
     apps_all = client.get("/api/applications").json()["applications"]
@@ -312,6 +376,14 @@ def test_accounts_vault_and_send_cold_email_flow(tmp_path: Path, monkeypatch) ->
 
     client = TestClient(ui_server.app)
 
+    # Non-16-letter passwords (e.g. regular Google password) must be rejected cleanly
+    bad_pw_res = client.post(
+        "/api/accounts/gmail",
+        json={"gmail_address": "fbpzahid4830@gmail.com", "app_password": "RegularPassword123!@#45"},
+    )
+    assert bad_pw_res.status_code == 400
+    assert "16-letter Google App Password" in bad_pw_res.json()["detail"]
+
     # Save 16-char Gmail App Password with spaces (should strip spaces and store in keyring)
     save_res = client.post(
         "/api/accounts/gmail",
@@ -319,7 +391,15 @@ def test_accounts_vault_and_send_cold_email_flow(tmp_path: Path, monkeypatch) ->
     )
     assert save_res.status_code == 200
     assert save_res.json()["gmail_configured"] is True
+    assert save_res.json()["app_password_format_ok"] is True
     assert store[("ApplyForge.Gmail", "fbpzahid4830@gmail.com")] == "abcdefghijklmnop"
+    # Verify /api/accounts/gmail/test verifies live SMTP connection
+    test_res = client.post("/api/accounts/gmail/test")
+    assert test_res.status_code == 200
+    assert test_res.json()["ok"] is True
+    assert test_res.json()["port"] == 465
+    assert sent_messages[0]["login_pwd"] == "abcdefghijklmnop"
+    sent_messages.clear()
     # Verify metadata file on disk does NOT contain the password
     meta_text = (tmp_path / "accounts.json").read_text(encoding="utf-8")
     assert "abcdefghijklmnop" not in meta_text
@@ -471,7 +551,11 @@ def test_gui_function_toggles_and_action_endpoints(tmp_path: Path, monkeypatch) 
     (settings_dir / "settings.yaml").write_text(
         real_settings.read_text(encoding="utf-8"), encoding="utf-8"
     )
-    monkeypatch.setenv("STRATA_ROUTING_MODE", cfg.llm.strata_routing_mode)
+    real_filters = Path(__file__).resolve().parent.parent / "config" / "filters.yaml"
+    (settings_dir / "filters.yaml").write_text(
+        real_filters.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    monkeypatch.setenv("ROUTING_MODE", cfg.llm.routing_mode)
     monkeypatch.setenv("EXECUTION_MODE", cfg.automation.execution_mode)
     monkeypatch.setenv("MAX_DAILY_APPLICATIONS", str(cfg.automation.max_daily_applications))
 
@@ -488,30 +572,106 @@ def test_gui_function_toggles_and_action_endpoints(tmp_path: Path, monkeypatch) 
     upd_res = client.post(
         "/api/controls",
         json={
-            "strata_routing_mode": "local_only",
+            "routing_mode": "local_only",
+            "min_llm_fit_score": 8.0,
+            "target_ats_score": 82.0,
+            "max_tailor_retries": 4,
+            "max_jobs_per_scan": 90,
             "execution_mode": "auto-submit",
             "use_stealth": False,
             "strict_fact_verification": False,
             "linkedin_enforce_active_hours": False,
+            "linkedin_active_hour_start": 9,
+            "linkedin_active_hour_end": 18,
             "linkedin_max_daily_connections": 5,
             "email_verify_recipient_domain": False,
+            "email_duplicate_recipient_cooldown_days": 21,
             "always_write_csv_backup": False,
+            "worksheet_name": "ML_Applications",
             "enabled_sources": ["greenhouse", "remoteok", "url_queue"],
         },
     )
     assert upd_res.status_code == 200
     updated = upd_res.json()
-    assert updated["strata_routing_mode"] == "local_only"
+    assert updated["routing_mode"] == "local_only"
+    assert updated["min_llm_fit_score"] == 8.0
+    assert updated["target_ats_score"] == 82.0
+    assert updated["max_tailor_retries"] == 4
+    assert updated["max_jobs_per_scan"] == 90
     assert updated["execution_mode"] == "auto-submit"
     assert updated["use_stealth"] is False
     assert updated["linkedin_enforce_active_hours"] is False
+    assert updated["linkedin_active_hour_start"] == 9
+    assert updated["linkedin_active_hour_end"] == 18
     assert updated["linkedin_max_daily_connections"] == 5
+    assert updated["email_duplicate_recipient_cooldown_days"] == 21
+    assert updated["worksheet_name"] == "ML_Applications"
     assert updated["enabled_sources"] == ["greenhouse", "remoteok", "url_queue"]
-    assert "execution_mode: auto-submit" in (settings_dir / "settings.yaml").read_text(encoding="utf-8")
+    saved_settings_text = (settings_dir / "settings.yaml").read_text(encoding="utf-8")
+    assert "execution_mode: auto-submit" in saved_settings_text
+    assert "worksheet_name: ML_Applications" in saved_settings_text
 
     # Invalid routing mode returns 400
-    bad_ctrl = client.post("/api/controls", json={"strata_routing_mode": "invalid_mode"})
+    bad_ctrl = client.post("/api/controls", json={"routing_mode": "invalid_mode"})
     assert bad_ctrl.status_code == 400
+
+    # 2b. Job type toggle (all <-> remote_only <-> hybrid <-> onsite) persists to filters.yaml & affects scan
+    html_res = client.get("/")
+    assert html_res.status_code == 200
+    for marker in ("scanRemoteOnlyToggle", "ctrlRemoteOnly", "scanJobTypeToggle", "ctrlJobTypeToggle"):
+        assert marker in html_res.text
+
+    assert client.post("/api/controls", json={"job_type_filter": "all"}).json()["job_type_filter"] == "all"
+    remote_upd = client.post("/api/controls", json={"remote_only": True})
+    assert remote_upd.status_code == 200
+    assert remote_upd.json()["remote_only"] is True
+    assert remote_upd.json()["job_type_filter"] == "remote_only"
+    filters_text = (settings_dir / "filters.yaml").read_text(encoding="utf-8")
+    assert "remote_only: true" in filters_text
+    assert "job_type_filter: remote_only" in filters_text
+
+    # Toggle back to All Jobs
+    all_upd = client.post("/api/controls", json={"job_type_filter": "all"})
+    assert all_upd.status_code == 200
+    assert all_upd.json()["remote_only"] is False
+    assert all_upd.json()["job_type_filter"] == "all"
+
+    # Invalid job_type_filter returns 400
+    assert client.post("/api/controls", json={"job_type_filter": "moon_base"}).status_code == 400
+
+    # 2c. Experience levels, recency, exclusions & unlisted YoE/salary toggles persist to filters.yaml
+    for marker in ("scanDatePosted", "scanExpLevels", "scanExcludeKw", "scanIncludeUnlistedExp", "scanIncludeUnlistedSalary"):
+        assert marker in html_res.text
+
+    adv_ctrl = client.post(
+        "/api/controls",
+        json={
+            "experience_levels": ["mid", "senior"],
+            "date_posted_max_days": 7,
+            "exclude_keywords": ["PHP", "Clearance"],
+            "include_unlisted_experience": False,
+            "include_unlisted_salary": False,
+        },
+    )
+    assert adv_ctrl.status_code == 200
+    adv_data = adv_ctrl.json()
+    assert adv_data["experience_levels"] == ["mid", "senior"]
+    assert adv_data["date_posted_max_days"] == 7
+    assert adv_data["exclude_keywords"] == ["PHP", "Clearance"]
+    assert adv_data["include_unlisted_experience"] is False
+    assert adv_data["include_unlisted_salary"] is False
+
+    # Reset filters back to open defaults cleanly
+    client.post(
+        "/api/controls",
+        json={
+            "experience_levels": [],
+            "date_posted_max_days": 0,
+            "exclude_keywords": [],
+            "include_unlisted_experience": True,
+            "include_unlisted_salary": True,
+        },
+    )
 
     # 3. /api/actions/apply spawns background apply cleanly (mock Popen so no Chrome opens)
     launched_cmds: list[list[str]] = []
@@ -532,12 +692,12 @@ def test_gui_function_toggles_and_action_endpoints(tmp_path: Path, monkeypatch) 
     assert apply_res.json()["mode"] == "auto-submit"
     assert "--auto-submit" in launched_cmds[0]
 
-    # 4. /api/actions/strata/start handles online / local detection gracefully
-    monkeypatch.setattr(cfg.env, "strata_profile_path", "", raising=False)
-    monkeypatch.setattr(ui_server.StrataLLMClient, "_http_endpoint_reachable", lambda *_a: True)
-    strata_ok = client.post("/api/actions/strata/start")
-    assert strata_ok.status_code == 200
-    assert strata_ok.json()["status"] == "already_online"
+    # 4. /api/actions/ollama/start handles online / local detection gracefully
+    monkeypatch.setattr(ui_server.OllamaLLMClient, "_http_endpoint_reachable", lambda *_a: True)
+    monkeypatch.setattr(ui_server.OllamaLLMClient, "list_ollama_models", staticmethod(lambda _u: ["qwen4:35b-a3b"]))
+    ollama_ok = client.post("/api/actions/ollama/start")
+    assert ollama_ok.status_code == 200
+    assert ollama_ok.json()["status"] == "already_online"
 
 
 def test_queue_add_keep_remove_and_start_apply_tailor_flow(tmp_path: Path, monkeypatch) -> None:
@@ -736,6 +896,55 @@ def test_apply_strategy_channels_and_recruiter_email_detection(tmp_path: Path, m
     assert dm_res.status_code == 200
     assert dm_res.json()["status"] == "drafted_paused"
 
+    # 5. Persisted tailored email drafts + Proceed & Send batch + /api/outreach/draft loader
+    q_after = client.get("/api/url-queue").json()["items"]
+    acme_q = next(i for i in q_after if i["company"] == "Acme Robotics")
+    assert acme_q["email_status"] == "ready_for_send"
+    assert acme_q["outreach_subject"]
+    assert acme_q["outreach_body"]
+
+    sent_calls: list[dict[str, str]] = []
+
+    class _MockGmailSender:
+        def __init__(self, **_kw):
+            pass
+
+        def send_email(self, **kw):
+            sent_calls.append({"to": kw["to_email"], "subject": kw["subject"]})
+            return {"status": "sent", "to": kw["to_email"], "from": "me@gmail.com"}
+
+    monkeypatch.setattr(ui_server, "GmailSender", _MockGmailSender)
+    batch_res = client.post(
+        "/api/outreach/send-tailored-batch",
+        json={
+            "items": [
+                {
+                    "to_email": acme_q["recruiter_email"],
+                    "subject": acme_q["outreach_subject"],
+                    "body": acme_q["outreach_body"],
+                    "attachment_path": acme_q["pdf_rel_path"] or None,
+                    "job_url": acme_q["url"],
+                }
+            ]
+        },
+    )
+    assert batch_res.status_code == 200
+    assert batch_res.json()["sent_count"] == 1
+    assert sent_calls[0]["to"] == "talent@acmerobotics.io"
+
+    q_sent = client.get("/api/url-queue").json()["items"]
+    acme_sent = next(i for i in q_sent if i["company"] == "Acme Robotics")
+    assert acme_sent["email_status"] == "sent"
+
+    apps_rows = client.get("/api/applications").json()["applications"]
+    acme_app = next(a for a in apps_rows if a["company"] == "Acme Robotics")
+    assert "Cold Email Sent (talent@acmerobotics.io)" in acme_app["notes"]
+    assert acme_app["outreach_rel_path"]
+    draft_res = client.get(f"/api/outreach/draft?path={acme_app['outreach_rel_path']}")
+    assert draft_res.status_code == 200
+    assert draft_res.json()["cold_email_subject"]
+    assert draft_res.json()["cold_email_body"]
+
 
 def test_secure_remote_socket_tls_pairing_and_websocket(tmp_path: Path, monkeypatch) -> None:
     from cryptography import x509
@@ -819,3 +1028,132 @@ def test_secure_remote_socket_tls_pairing_and_websocket(tmp_path: Path, monkeypa
     assert rot.json()["pairing_token"] != token
     stale_check = client.get("/api/controls", headers={"X-Forwarded-For": "100.96.96.88", "X-ApplyForge-Token": token})
     assert stale_check.status_code == 401
+
+
+def test_multi_profile_complete_isolation(tmp_path: Path, monkeypatch) -> None:
+    import core.config as cfg_mod
+    import core.credentials_vault as vault_mod
+    import core.profiles as prof_mod
+    from core.credentials_vault import CredentialsVault
+
+    real_root = Path(__file__).resolve().parent.parent
+    for sub in ("config/settings.yaml", "config/filters.yaml", "profile/canonical_resume.yaml", "templates/resume_ats.html.j2"):
+        dst = tmp_path / sub
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((real_root / sub).read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Point workspace ROOT_DIR cleanly to tmp_path across config, profiles, vault, and UI server
+    monkeypatch.setattr(cfg_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(prof_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(ui_server, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(cfg_mod, "resolve_path", lambda p: Path(p) if Path(p).is_absolute() else (tmp_path / p).resolve())
+    monkeypatch.setattr(ui_server, "resolve_path", lambda p: Path(p) if Path(p).is_absolute() else (tmp_path / p).resolve())
+    monkeypatch.setattr(vault_mod, "resolve_path", lambda p: Path(p) if Path(p).is_absolute() else (tmp_path / p).resolve())
+    monkeypatch.delenv("APPLYFORGE_PROFILE", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("ROUTING_MODE", "hybrid")
+    monkeypatch.setenv("EXECUTION_MODE", "review-each")
+
+    store: dict[tuple[str, str], str] = {}
+
+    class _FakeKeyring:
+        @staticmethod
+        def set_password(service: str, user: str, pwd: str) -> None:
+            store[(service, user)] = pwd
+
+        @staticmethod
+        def get_password(service: str, user: str) -> str | None:
+            return store.get((service, user))
+
+        @staticmethod
+        def delete_password(service: str, user: str) -> None:
+            store.pop((service, user), None)
+
+        @staticmethod
+        def get_keyring():
+            return _FakeKeyring()
+
+    monkeypatch.setattr(CredentialsVault, "_get_keyring", staticmethod(lambda: _FakeKeyring()))
+
+    # Clear cached config loader & auth state
+    ui_server._AUTH_MANAGERS.clear()
+    cfg_mod.load_app_config.cache_clear()
+    client = TestClient(ui_server.app)
+
+    # 1. Create isolated custom profile "CyberOps"
+    create_res = client.post(
+        "/api/profiles",
+        json={
+            "name": "CyberOps",
+            "full_name": "Ali Khan",
+            "email": "ali@cyberops.dev",
+            "activate": True,
+        },
+    )
+    assert create_res.status_code == 200
+    assert create_res.json()["active_profile"] == "cyberops"
+
+    # 2. Separate credentials in Windows Credential Manager namespace
+    assert client.post(
+        "/api/accounts/gmail",
+        json={"gmail_address": "ali@cyberops.dev", "app_password": "abcd efgh ijkl mnop"},
+    ).status_code == 200
+    assert client.post(
+        "/api/accounts/gemini",
+        json={"api_key": "AQ.CyberOpsIsolatedGeminiKey123456"},
+    ).status_code == 200
+    assert ("ApplyForge.cyberops.Gmail", "ali@cyberops.dev") in store
+    assert ("ApplyForge.cyberops.Gemini", "default") in store
+
+    # 3. Separate URL Queue & Tracker DB entries
+    client.post(
+        "/api/url-queue",
+        json={
+            "items": [
+                {
+                    "url": "https://jobs.lever.co/cyberops/1",
+                    "company": "CyberOps Corp",
+                    "title": "SOC Engineer",
+                    "description": "Python, Cybersecurity, SIEM.",
+                }
+            ]
+        },
+    )
+    tailor_res = client.post("/api/url-queue/start-apply", json={"use_llm": False})
+    assert tailor_res.status_code == 200
+    assert tailor_res.json()["results"][0]["job"]["company"] == "CyberOps Corp"
+    assert len(client.get("/api/applications").json()["applications"]) == 1
+
+    # 4. Separate Controls / Function Toggles & Settings
+    ctrl_upd = client.post(
+        "/api/controls",
+        json={"execution_mode": "auto-submit", "enabled_sources": ["workable"]},
+    )
+    assert ctrl_upd.status_code == 200
+    assert ctrl_upd.json()["execution_mode"] == "auto-submit"
+
+    # 5. Switch back to "default" -> NOTHING from CyberOps leaks into default!
+    sw_default = client.post("/api/profiles/switch", json={"slug": "default"})
+    assert sw_default.status_code == 200
+    assert sw_default.json()["active_profile"] == "default"
+    assert client.get("/api/accounts/status").json()["gmail_address"] != "ali@cyberops.dev"
+    assert client.get("/api/accounts/status").json()["gemini_vault_configured"] is False
+    assert client.get("/api/url-queue").json()["items"] == []
+    assert client.get("/api/applications").json()["applications"] == []
+    assert client.get("/api/controls").json()["execution_mode"] == "review-each"
+
+    # 6. Switch back to "cyberops" -> CyberOps state, queue, apps, vault & toggles are intact!
+    assert client.post("/api/profiles/switch", json={"slug": "cyberops"}).status_code == 200
+    assert client.get("/api/accounts/status").json()["gmail_address"] == "ali@cyberops.dev"
+    assert client.get("/api/accounts/status").json()["gemini_vault_configured"] is True
+    assert len(client.get("/api/url-queue").json()["items"]) == 1
+    assert len(client.get("/api/applications").json()["applications"]) == 1
+    assert client.get("/api/controls").json()["execution_mode"] == "auto-submit"
+    assert client.get("/api/controls").json()["enabled_sources"] == ["workable"]
+
+    # 7. Deleting "default" is blocked; deleting "cyberops" removes its directory & falls back to default
+    assert client.delete("/api/profiles/default").status_code == 400
+    del_res = client.delete("/api/profiles/cyberops")
+    assert del_res.status_code == 200
+    assert del_res.json()["active_profile"] == "default"
+    assert not (tmp_path / "profiles" / "cyberops").exists()

@@ -1,4 +1,4 @@
-"""Compare Local Qwen4 (Strata) vs. Gemini API outreach emails on live vacancies and save a DOCX report (no emails sent)."""
+"""Compare Local Qwen4 (Ollama) vs. Gemini API outreach emails on live vacancies and save a DOCX report (no emails sent)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from core.ats_scorer import ATSScorer
 from core.config import load_app_config, load_canonical_resume, resolve_path
 from core.email_sender import DeliverabilityGuard, EmailSendLedger
 from core.job_discovery import JobDiscoveryService
-from core.llm_client import StrataLLMClient, discover_local_qwen4_weights
+from core.llm_client import OllamaLLMClient, discover_local_qwen4_weights
 from core.models import JobPosting, OutreachDraft
 from core.outreach_generator import OutreachAngle, OutreachGenerator
 from core.relevance_filter import RelevanceFilter
@@ -91,16 +91,16 @@ def run_model_outreach(
     ats_report,
     angle: str = OutreachAngle.HIRING_MANAGER.value,
 ) -> tuple[OutreachDraft | None, float, str]:
-    """Run OutreachGenerator forced to either local_only (Qwen4 Strata) or cloud_only (Gemini)."""
+    """Run OutreachGenerator forced to either local_only (Qwen4 Ollama) or cloud_only (Gemini)."""
     cfg = load_app_config().model_copy(deep=True)
-    cfg.llm.strata_routing_mode = routing_mode
-    client = StrataLLMClient(cfg)
+    cfg.llm.routing_mode = routing_mode
+    client = OllamaLLMClient(cfg)
 
     if routing_mode == "local_only":
-        if not client._is_local_ready():
+        if not client._http_endpoint_reachable(cfg.env.local_llm_base_url):
             weights = discover_local_qwen4_weights(cfg.env.local_model_path)
             gap_parts = [
-                f"Strata server not reachable at {cfg.env.local_llm_base_url}",
+                f"Ollama server not reachable at {cfg.env.local_llm_base_url}",
                 f"weights_dir={weights.weights_dir} (complete={weights.is_complete})",
             ]
             if weights.missing_shards:
@@ -134,7 +134,7 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
     style.font.name = "Calibri"
     style.font.size = Pt(10.5)
 
-    title = doc.add_heading("ApplyForge Outreach Comparison: Local Qwen4 (Strata) vs. Gemini API", level=0)
+    title = doc.add_heading("ApplyForge Outreach Comparison: Local Qwen4 (Ollama) vs. Gemini API", level=0)
     for run in title.runs:
         run.font.color.rgb = RGBColor(15, 23, 42)
 
@@ -143,7 +143,7 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
 
     if qwen_gap_note:
         warn_p = doc.add_paragraph()
-        r = warn_p.add_run(f"Local Qwen4 (Strata) Status: {qwen_gap_note}")
+        r = warn_p.add_run(f"Local Qwen4 (Ollama) Status: {qwen_gap_note}")
         r.bold = True
         r.font.color.rgb = RGBColor(180, 83, 9)
 
@@ -157,7 +157,7 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
         "Baseline ATS",
         "Gemini Score / Words",
         "Gemini Latency",
-        "Qwen4 (Strata) Score / Words",
+        "Qwen4 (Ollama) Score / Words",
         "Deliverability Check",
     ]
     for idx, h in enumerate(headers):
@@ -182,7 +182,7 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
         cells[5].text = (
             f"{qwen.humanity_score}/100 ({qwen.word_count}w, {row['qwen_sec']}s)"
             if qwen
-            else "Unavailable (Strata offline)"
+            else "Unavailable (Ollama offline)"
         )
         cells[6].text = row["deliverability_summary"]
 
@@ -220,8 +220,8 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
         else:
             doc.add_paragraph(f"Gemini unavailable: {row['gemini_status']}")
 
-        # Local Qwen4 (Strata) Draft
-        doc.add_heading("Option B: Local Qwen4 (Strata Engine) Response", level=3)
+        # Local Qwen4 (Ollama) Draft
+        doc.add_heading("Option B: Local Qwen4 (Ollama) Response", level=3)
         qwen: OutreachDraft | None = row["qwen_draft"]
         if qwen:
             p = doc.add_paragraph()
@@ -232,7 +232,7 @@ def build_docx_report(results: list[dict], out_path: Path, qwen_gap_note: str) -
             p.add_run("LinkedIn Note: ").bold = True
             p.add_run(qwen.linkedin_connection_note)
         else:
-            doc.add_paragraph(f"Local Qwen4 (Strata) could not run: {row['qwen_status']}")
+            doc.add_paragraph(f"Local Qwen4 (Ollama) could not run: {row['qwen_status']}")
 
         # Offline Deterministic Baseline for easy reference
         doc.add_heading("Reference: ApplyForge Offline Humanizer Template", level=3)

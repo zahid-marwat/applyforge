@@ -13,7 +13,7 @@ from automation.portal_adapters.linkedin import LinkedInAdapter
 from automation.portal_adapters.smartrecruiters import SmartRecruitersAdapter
 from automation.portal_adapters.workable import WorkableAdapter
 from automation.portal_adapters.workday import WorkdayAdapter
-from core.llm_client import StrataLLMClient
+from core.llm_client import OllamaLLMClient
 from core.models import CanonicalResume, PortalType
 
 ADAPTER_MAP: dict[PortalType, type[BasePortalAdapter]] = {
@@ -34,7 +34,7 @@ def get_adapter_for_portal(
     *,
     session: BrowserSessionManager,
     canonical: CanonicalResume,
-    llm_client: StrataLLMClient | None = None,
+    llm_client: OllamaLLMClient | None = None,
 ) -> BasePortalAdapter:
     adapter_cls = ADAPTER_MAP.get(portal, GreenhouseAdapter)
     return adapter_cls(session=session, canonical=canonical, llm_client=llm_client)

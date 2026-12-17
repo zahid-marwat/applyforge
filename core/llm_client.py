@@ -1,10 +1,11 @@
-"""Strata Hybrid LLM Router: Local Qwen4 via Strata Engine + Cloud Gemini API + OpenAI-compatible."""
+"""Ollama Hybrid LLM Router: Local Qwen4 via Ollama + Cloud Gemini API + OpenAI-compatible."""
 
 from __future__ import annotations
 
 import atexit
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import time
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -31,13 +33,11 @@ class ModelTier(str, Enum):
 
 
 class LocalWeightsInfo(BaseModel):
-    """Discovered local Qwen4 / Strata model artifacts under models/qwen4."""
+    """Discovered local Qwen4 GGUF / Safetensors artifacts under models/qwen4."""
 
     weights_dir: Path
-    format: str = "none"          # strata_pack | gguf | safetensors | none
+    format: str = "none"          # gguf | safetensors | none
     primary_file: Path | None = None
-    ple_gguf_file: Path | None = None
-    strata_profile: Path | None = None
     architecture: str = "unknown"
     is_complete: bool = True
     missing_shards: list[str] = Field(default_factory=list)
@@ -47,42 +47,12 @@ _SPLIT_GGUF_RE = re.compile(r"^(?P<prefix>.+)-(?P<part>\d{5})-of-(?P<total>\d{5}
 
 
 def discover_local_qwen4_weights(models_dir: str | Path) -> LocalWeightsInfo:
-    """
-    Inspect LOCAL_MODEL_PATH for Strata-compatible Qwen4 artifacts:
-      - Strata pack directories / files (*.strata or pack-trunk/ + strata-*.json)
-      - Separated PLE engram table (*ple*.gguf)
-      - Single or split GGUF weights (*-00001-of-0000N.gguf)
-      - Safetensors checkpoints
-    """
+    """Inspect LOCAL_MODEL_PATH for local Qwen4 GGUF shards or Safetensors checkpoints."""
     target = resolve_path(models_dir)
     if not target.exists():
         return LocalWeightsInfo(weights_dir=target)
 
-    strata_profiles = sorted(target.glob("strata*.json"))
-    profile_path = strata_profiles[0] if strata_profiles else None
-
-    ple_candidates = sorted(
-        f for f in target.glob("*.gguf") if "ple" in f.name.lower()
-    )
-    ple_file = ple_candidates[0] if ple_candidates else None
-
-    strata_packs = sorted(target.glob("*.strata")) + [
-        d for d in sorted(target.iterdir()) if d.is_dir() and "pack" in d.name.lower()
-    ]
-    if strata_packs or profile_path is not None:
-        return LocalWeightsInfo(
-            weights_dir=target,
-            format="strata_pack",
-            primary_file=strata_packs[0] if strata_packs else profile_path,
-            ple_gguf_file=ple_file,
-            strata_profile=profile_path,
-            architecture="strata-qwen4-pack",
-            is_complete=True,
-        )
-
-    gguf_files = sorted(
-        f for f in target.glob("*.gguf") if "ple" not in f.name.lower()
-    )
+    gguf_files = sorted(f for f in target.glob("*.gguf") if "ple" not in f.name.lower())
     if gguf_files:
         split_matches = [(f, _SPLIT_GGUF_RE.match(f.name)) for f in gguf_files]
         split_entries = [(f, m) for f, m in split_matches if m is not None]
@@ -100,9 +70,7 @@ def discover_local_qwen4_weights(models_dir: str | Path) -> LocalWeightsInfo:
                 weights_dir=target,
                 format="gguf",
                 primary_file=shard1 if shard1.exists() else first_file,
-                ple_gguf_file=ple_file,
-                strata_profile=profile_path,
-                architecture="strata-gguf-split",
+                architecture="qwen4-gguf-split",
                 is_complete=(len(missing) == 0),
                 missing_shards=missing,
             )
@@ -111,16 +79,14 @@ def discover_local_qwen4_weights(models_dir: str | Path) -> LocalWeightsInfo:
             weights_dir=target,
             format="gguf",
             primary_file=gguf_files[0],
-            ple_gguf_file=ple_file,
-            strata_profile=profile_path,
-            architecture="strata-gguf",
+            architecture="qwen4-gguf",
             is_complete=True,
         )
 
     safetensors = sorted(target.glob("*.safetensors"))
     config_file = target / "config.json"
     if safetensors or config_file.exists():
-        arch = "strata-hf"
+        arch = "qwen4-hf"
         if config_file.exists():
             try:
                 cfg = json.loads(config_file.read_text(encoding="utf-8"))
@@ -142,20 +108,18 @@ def discover_local_qwen4_weights(models_dir: str | Path) -> LocalWeightsInfo:
     return LocalWeightsInfo(weights_dir=target)
 
 
-class StrataLLMClient:
+class OllamaLLMClient:
     """
-    Model-agnostic LLM client implementing ApplyForge's Strata Hybrid Architecture:
-      - Local Qwen4 via the Strata inference engine (http://127.0.0.1:8080/v1,
-        auto-managed `strata serve`, or custom OpenAI-compatible local endpoint)
-      - Cloud Gemini API (OpenAI-compatible endpoint with GEMINI_API_KEY)
+    Model-agnostic LLM client combining:
+      - Local Qwen4 via Ollama (`http://127.0.0.1:11434/v1` / `ollama serve`)
+      - Cloud Gemini API (native google-genai / OpenAI-compatible with GEMINI_API_KEY)
       - Generic OpenAI-compatible endpoint (LLM_BASE_URL / LLM_API_KEY / LLM_MODEL)
     """
 
     def __init__(self, config: AppConfig | None = None) -> None:
         self.config = config or load_app_config()
         self.env = self.config.env
-        self._hf_pipeline: tuple[Any, Any] | None = None
-        self._strata_proc: subprocess.Popen[bytes] | None = None
+        self._ollama_proc: subprocess.Popen[bytes] | None = None
         self.weights_info = discover_local_qwen4_weights(self.env.local_model_path)
 
     def _has_gemini_key(self) -> bool:
@@ -163,128 +127,113 @@ class StrataLLMClient:
         return bool(key) and "your-gemini-api-key" not in key.lower()
 
     @staticmethod
+    def list_ollama_models(base_url: str) -> list[str]:
+        """Return installed model tags from Ollama `/api/tags` if reachable."""
+        try:
+            import httpx
+
+            root = base_url.rstrip("/")
+            origin = root[:-3] if root.endswith("/v1") else root
+            resp = httpx.get(f"{origin}/api/tags", timeout=0.8)
+            if resp.status_code == 200:
+                payload = resp.json()
+                return [
+                    str(m.get("name", "")).strip()
+                    for m in payload.get("models", [])
+                    if isinstance(m, dict) and m.get("name")
+                ]
+        except Exception:
+            pass
+        return []
+
+    @staticmethod
     def _http_endpoint_reachable(base_url: str) -> bool:
-        """Probe Strata (/health + /v1/models) or OpenAI-compatible (/models) endpoints."""
+        """Probe Ollama (`/api/tags`) or OpenAI-compatible (`/v1/models`) endpoints."""
         try:
             import httpx
 
             root = base_url.rstrip("/")
             server_origin = root[:-3] if root.endswith("/v1") else root
-            for probe in (f"{server_origin}/health", f"{root}/models"):
+            for probe in (f"{server_origin}/api/tags", f"{root}/models"):
                 try:
-                    resp = httpx.get(probe, timeout=0.4)
+                    resp = httpx.get(probe, timeout=0.6)
                     if resp.status_code == 200:
                         body = resp.text.strip().lower()
-                        if probe.endswith("/models"):
-                            if "data" in body or "object" in body or "models" in body:
-                                return True
-                        else:
-                            if "ok" in body or "status" in body or "healthy" in body or body.startswith("{"):
-                                return True
+                        if "models" in body or "data" in body or "object" in body or body.startswith("{"):
+                            return True
                 except Exception:
                     continue
             return False
         except Exception:
             return False
 
-    def _strata_bin_available(self) -> str | None:
-        configured = (self.env.strata_bin_path or "strata").strip()
+    def _ollama_bin_available(self) -> str | None:
+        configured = (self.env.ollama_bin_path or "ollama").strip()
         if Path(configured).exists():
             return str(Path(configured))
-        return shutil.which(configured)
+        found = shutil.which(configured)
+        if found:
+            return found
+        if os.name == "nt":
+            win_default = Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+            if win_default.exists():
+                return str(win_default)
+        return None
 
-    def ensure_strata_running(self) -> bool:
-        """
-        Check if the local Strata server is reachable; if STRATA_AUTO_START=true and
-        weights + Strata CLI/binary are present, launch `strata serve` on demand.
-        """
+    def ensure_ollama_running(self) -> bool:
+        """Check if Ollama is reachable; if `ollama_auto_start` is True, spawn `ollama serve`."""
         if self._http_endpoint_reachable(self.env.local_llm_base_url):
             return True
 
-        if not self.env.strata_auto_start:
+        if not self.env.ollama_auto_start:
             return False
 
-        if self.weights_info.format == "none" or not self.weights_info.is_complete:
-            if not self.weights_info.is_complete:
-                logger.warning(
-                    "Cannot auto-start Strata: missing model shard(s): %s",
-                    ", ".join(self.weights_info.missing_shards),
-                )
-            return False
-
-        strata_bin = self._strata_bin_available()
-        if not strata_bin:
+        ollama_bin = self._ollama_bin_available()
+        if not ollama_bin:
             logger.warning(
-                "STRATA_AUTO_START is enabled, but Strata binary '%s' was not found on PATH.",
-                self.env.strata_bin_path,
+                "OLLAMA_AUTO_START is enabled, but Ollama binary '%s' was not found.",
+                self.env.ollama_bin_path,
             )
             return False
 
-        profile = (
-            resolve_path(self.env.strata_profile_path)
-            if self.env.strata_profile_path
-            else self.weights_info.strata_profile
-        )
-        ple_gguf = (
-            resolve_path(self.env.strata_ple_gguf_path)
-            if self.env.strata_ple_gguf_path
-            else self.weights_info.ple_gguf_file
-        )
+        parsed = urlparse(self.env.local_llm_base_url)
+        host_port = f"{parsed.hostname or '127.0.0.1'}:{parsed.port or self.env.ollama_port or 11434}"
+        proc_env = os.environ.copy()
+        proc_env["OLLAMA_HOST"] = host_port
 
-        cmd = [strata_bin, "serve", "--port", str(self.env.strata_port)]
-        if profile and profile.exists():
-            cmd.extend(["--profile", str(profile)])
-        elif self.weights_info.format == "strata_pack" and self.weights_info.primary_file:
-            cmd.extend(["--pack", str(self.weights_info.primary_file)])
-        if ple_gguf and ple_gguf.exists():
-            cmd.extend(["--ple-gguf", str(ple_gguf)])
-
-        logger.info("Starting local Strata inference server: %s", " ".join(cmd))
-        self._strata_proc = subprocess.Popen(
-            cmd,
+        logger.info("Starting local Ollama server (%s serve on %s)...", ollama_bin, host_port)
+        self._ollama_proc = subprocess.Popen(
+            [ollama_bin, "serve"],
+            env=proc_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        atexit.register(self.stop_strata)
+        atexit.register(self.stop_ollama)
 
-        deadline = time.monotonic() + 20.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             if self._http_endpoint_reachable(self.env.local_llm_base_url):
                 return True
-            if self._strata_proc.poll() is not None:
+            if self._ollama_proc.poll() is not None:
                 break
-            time.sleep(0.5)
+            time.sleep(0.4)
         return False
 
-    def stop_strata(self) -> None:
-        if self._strata_proc is not None and self._strata_proc.poll() is None:
-            self._strata_proc.terminate()
-            self._strata_proc = None
+    def stop_ollama(self) -> None:
+        if self._ollama_proc is not None and self._ollama_proc.poll() is None:
+            self._ollama_proc.terminate()
+            self._ollama_proc = None
 
     def _is_local_ready(self) -> bool:
-        backend = self.env.local_llm_backend.lower()
-        weights_ok = self.weights_info.format != "none" and self.weights_info.is_complete
-        if self.weights_info.format != "none" and not self.weights_info.is_complete:
-            logger.warning(
-                "Incomplete split GGUF weights in %s; missing shard(s): %s",
-                self.weights_info.weights_dir,
-                ", ".join(self.weights_info.missing_shards),
-            )
-
-        if backend == "strata_hf":
-            return weights_ok and self.weights_info.format == "safetensors"
-
         if self._http_endpoint_reachable(self.env.local_llm_base_url):
             return True
-
-        if backend in {"strata", "auto"} and self.env.strata_auto_start:
-            return self.ensure_strata_running()
-
+        if self.env.ollama_auto_start:
+            return self.ensure_ollama_running()
         return False
 
     def _resolve_route(self, tier: ModelTier, force_cloud: bool = False) -> tuple[str, str]:
-        """Select (provider, model_name) according to Strata routing mode & availability."""
-        mode = (self.config.llm.strata_routing_mode or "hybrid").lower()
+        """Select (provider, model_name) according to routing mode & endpoint availability."""
+        mode = (self.config.llm.routing_mode or "hybrid").lower()
         tier_cfg = (
             self.config.llm.fast_tier if tier == ModelTier.FAST else self.config.llm.precision_tier
         )
@@ -308,7 +257,7 @@ class StrataLLMClient:
                 return ("local_qwen4", self.env.local_llm_model or tier_cfg.model)
             if self._has_gemini_key():
                 logger.info(
-                    "Local Strata server unavailable; routing %s tier to Gemini fallback.",
+                    "Local Ollama server unavailable; routing %s tier to Gemini fallback.",
                     tier.value,
                 )
                 return ("gemini", self.env.gemini_fast_model)
@@ -319,10 +268,10 @@ class StrataLLMClient:
                 return ("gemini", self.env.gemini_model or tier_cfg.model)
             if self._is_local_ready():
                 logger.info(
-                    "GEMINI_API_KEY not set; routing %s tier to local Qwen4 Strata.",
+                    "GEMINI_API_KEY not set; routing %s tier to local Qwen4 on Ollama.",
                     tier.value,
                 )
-                return ("local_qwen4", self.env.local_llm_model)
+                return ("local_qwen4", self.env.local_llm_model or "qwen4:35b-a3b")
             return ("openai_compatible", self.env.llm_model)
 
         return (preferred, tier_cfg.model)
@@ -342,7 +291,7 @@ class StrataLLMClient:
 
         client = OpenAI(
             base_url=base_url,
-            api_key=api_key or "not-needed",
+            api_key=api_key or "ollama",
             timeout=self.config.llm.timeout_seconds,
         )
         kwargs: dict[str, Any] = {
@@ -367,55 +316,6 @@ class StrataLLMClient:
 
         content = response.choices[0].message.content or ""
         return content.strip()
-
-    def _call_strata_hf(
-        self,
-        *,
-        system_prompt: str,
-        user_prompt: str,
-        temperature: float,
-    ) -> str:
-        if self.weights_info.format != "safetensors":
-            raise RuntimeError(
-                f"No Safetensors checkpoints found in {self.weights_info.weights_dir}"
-            )
-        try:
-            import torch
-            from transformers import AutoModelForCausalLM, AutoTokenizer
-        except ImportError as exc:
-            raise RuntimeError(
-                "transformers and torch are required for direct Safetensors loading."
-            ) from exc
-
-        if self._hf_pipeline is None:
-            model_dir = str(self.weights_info.weights_dir)
-            tokenizer = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True)
-            model = AutoModelForCausalLM.from_pretrained(
-                model_dir,
-                torch_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
-                device_map="auto",
-                trust_remote_code=True,
-            )
-            self._hf_pipeline = (tokenizer, model)
-
-        tokenizer, model = self._hf_pipeline
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ]
-        prompt_text = tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
-        )
-        inputs = tokenizer([prompt_text], return_tensors="pt").to(model.device)
-        do_sample = temperature > 0.0
-        output_ids = model.generate(
-            **inputs,
-            max_new_tokens=2048,
-            temperature=temperature if do_sample else None,
-            do_sample=do_sample,
-        )
-        generated = output_ids[0][inputs["input_ids"].shape[1] :]
-        return tokenizer.decode(generated, skip_special_tokens=True).strip()
 
     def _call_gemini_native(
         self,
@@ -502,19 +402,12 @@ class StrataLLMClient:
                 raise last_exc
 
         if provider == "local_qwen4":
-            backend = self.env.local_llm_backend.lower()
-            if backend == "strata_hf" and self.weights_info.format == "safetensors":
-                return self._call_strata_hf(
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                    temperature=temperature,
-                )
             if not self._http_endpoint_reachable(self.env.local_llm_base_url):
-                self.ensure_strata_running()
+                self.ensure_ollama_running()
             return self._call_openai_compatible(
                 base_url=self.env.local_llm_base_url,
-                api_key=self.env.local_llm_api_key,
-                model=model,
+                api_key=self.env.local_llm_api_key or "ollama",
+                model=model or self.env.local_llm_model,
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 temperature=temperature,
@@ -540,7 +433,7 @@ class StrataLLMClient:
         temperature: float | None = None,
         force_cloud: bool = False,
     ) -> str:
-        """Execute a text completion using Strata tier routing with fallback."""
+        """Execute a text completion using hybrid Ollama/Gemini tier routing."""
         temp = (
             temperature
             if temperature is not None
@@ -565,7 +458,7 @@ class StrataLLMClient:
             if (
                 provider != "gemini"
                 and self._has_gemini_key()
-                and self.config.llm.strata_routing_mode != "local_only"
+                and self.config.llm.routing_mode != "local_only"
             ):
                 fallback_model = (
                     self.env.gemini_fast_model
@@ -634,7 +527,7 @@ class StrataLLMClient:
         current_user = user_prompt
         for attempt in range(1, retries + 1):
             escalate = force_cloud or (
-                attempt == retries and self.config.llm.strata_routing_mode == "auto_escalate"
+                attempt == retries and self.config.llm.routing_mode == "auto_escalate"
             )
             provider, model = self._resolve_route(tier, force_cloud=escalate)
             try:
@@ -662,7 +555,7 @@ class StrataLLMClient:
                 if (
                     provider != "gemini"
                     and self._has_gemini_key()
-                    and self.config.llm.strata_routing_mode != "local_only"
+                    and self.config.llm.routing_mode != "local_only"
                 ):
                     force_cloud = True
 

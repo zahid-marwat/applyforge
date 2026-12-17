@@ -8,7 +8,7 @@ from typing import Sequence
 
 from pydantic import BaseModel, Field
 
-from core.llm_client import ModelTier, StrataLLMClient
+from core.llm_client import ModelTier, OllamaLLMClient
 from core.models import ATSReport, CanonicalResume, TailoredResume
 
 logger = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ class ExtractedJDKeywords(BaseModel):
 class ATSScorer:
     """Extracts JD keywords and computes baseline vs. tailored ATS scores."""
 
-    def __init__(self, llm_client: StrataLLMClient | None = None) -> None:
+    def __init__(self, llm_client: OllamaLLMClient | None = None) -> None:
         self.llm_client = llm_client
 
     @staticmethod
