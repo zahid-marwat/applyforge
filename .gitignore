@@ -23,6 +23,7 @@ token*.json
 
 # Personal Profile Documents & Isolated Profiles
 profile/sample profile docs/
+profile/canonical_resume.yaml
 profiles/
 
 # Runtime State, Browser Sessions, TLS Certs & Pairing Tokens
